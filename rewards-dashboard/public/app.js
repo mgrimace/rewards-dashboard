@@ -7,6 +7,7 @@ import {
   setStoredMode,
   systemPrefersDark,
 } from "./themeManager.js";
+import { createThemeSelector } from "./themeSelector.js";
 
 import { api, invalidate, selectedServer, selectServer } from "./api.js";
 import { setServerPresentation } from "./serverViews.js";
@@ -47,6 +48,8 @@ const els = {
   modeToggle: U.$("#modeToggle"),
   modeIcon: U.$("#modeIcon"),
   themeSelect: U.$("#themeSelect"),
+  themeMenu: U.$("#themeMenu"),
+  themeSelectLabel: U.$("#themeSelectLabel"),
   tabBar: U.$("#tabBar"),
   tabPanels: U.$("#tabPanels"),
   ctlPill: U.$("#ctlPill"),
@@ -99,6 +102,7 @@ const ctx = {
 
 let currentThemeId = null;
 let currentMode = "light";
+let themeSelector = null;
 
 const findTheme = (id) => themes.find((t) => t.id === id) || themes[0] || null;
 
@@ -111,7 +115,10 @@ function setMode(mode, persist) {
   els.modeToggle.title = label;
   if (persist) setStoredMode(mode);
   const theme = findTheme(currentThemeId);
-  if (theme) applyTheme(theme, currentMode);
+  if (theme) {
+    applyTheme(theme, currentMode);
+    themeSelector.update(theme, currentMode);
+  }
   redrawActive();
 }
 
@@ -119,19 +126,20 @@ function setTheme(id, persist) {
   const theme = findTheme(id);
   if (!theme) return;
   currentThemeId = theme.id;
-  els.themeSelect.value = theme.id;
   if (persist) setStoredThemeId(theme.id);
   applyTheme(theme, currentMode);
+  themeSelector.update(theme, currentMode);
 }
 
 function initTheme() {
   if (!themes.length) return;
-  els.themeSelect.innerHTML = themes
-    .map(
-      (t) =>
-        `<option value="${U.escapeAttr(t.id)}">${U.escapeHtml(t.name)}</option>`,
-    )
-    .join("");
+  themeSelector = createThemeSelector(
+    els.themeSelect,
+    els.themeSelectLabel,
+    els.themeMenu,
+    themes,
+    (id) => setTheme(id, true),
+  );
 
   const storedThemeId = getStoredThemeId();
   currentMode = getStoredMode() || (systemPrefersDark() ? "dark" : "light");
@@ -141,9 +149,6 @@ function initTheme() {
   );
   setMode(currentMode, false);
 
-  els.themeSelect.addEventListener("change", () =>
-    setTheme(els.themeSelect.value, true),
-  );
   els.modeToggle.addEventListener("click", () =>
     setMode(currentMode === "dark" ? "light" : "dark", true),
   );
@@ -336,7 +341,7 @@ function renderStatusBadge() {
     badge.classList.add("status-live");
     els.statusText.textContent = "Connected";
   }
-  badge.title = s?.lastError || "";
+  badge.title = s?.lastError || els.statusText.textContent;
 }
 
 function renderFooter() {
