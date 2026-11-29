@@ -36,7 +36,7 @@ function lineHtml(e) {
   const account = accountName
     ? `<span class="log-account">${U.escapeHtml(accountName)}</span>`
     : "";
-  return `<div class="log-line log-line--${U.escapeAttr(e.level)}">
+  return `<div class="log-line log-line--${U.escapeAttr(e.level)}" data-server-id="${U.escapeAttr(e.serverId || "")}">
         <span class="log-time">${U.escapeHtml(time)}</span>
         <span class="log-server${hasRemovedHistory ? "" : " multi-server-only"}">${U.escapeHtml(e.serverName || e.serverId)}</span>
         <span class="log-level log-level--${U.escapeAttr(e.level)}">${U.escapeHtml(e.level)}</span>

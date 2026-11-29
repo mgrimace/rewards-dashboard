@@ -222,9 +222,6 @@ function renderAccountRows(root) {
   // reads that identity straight off pendingDelay rather than inferring it
   // from run.accounts (which only ever contains accounts that have already
   // started).
-  // hide email for screenshots by toggling mask = true
-  const MASK_EMAILS = false;
-
   const rowsByServer = new Map(groups.map((group) => [group.server.id, []]));
   accounts.forEach((a) => {
       const status = statusFor(a.serverId);
@@ -295,7 +292,7 @@ function renderAccountRows(root) {
               dur ? ` \u00b7 <span title="Last run duration">⏱ ${U.escapeHtml(dur)}</span>` : ""
             }${gainHtml}`;
 
-      rowsByServer.get(a.serverId).push(`<div class="hero-row">
+      rowsByServer.get(a.serverId).push(`<div class="hero-row" data-server-id="${U.escapeAttr(a.serverId)}">
             <div class="hero-bar-cell">${barCell}</div>
             <div class="hero-acc-card">
                 <div class="hero-acc-pts">
@@ -304,7 +301,7 @@ function renderAccountRows(root) {
                 </div>
                 <div class="hero-acc-info">
                     <div class="hero-acc-name">
-                        ${MASK_EMAILS ? `ACCOUNT_${a.index}` : U.escapeHtml(a.email)}
+                        ${U.escapeHtml(a.email)}
                         ${a.configured ? "" : ' <span class="tag-mini">unconfigured</span>'}
                     </div>
                     <div class="hero-acc-meta">
@@ -383,7 +380,7 @@ function renderTrend() {
 
   const history = (accountsPayload?.histories || {})[selected] || [];
   const account = accountsPayload?.accounts?.find((item) => item.key === selected);
-  U.$("#ovwTrendName", rootEl).innerHTML = account ? `<span class="multi-server-only">${U.escapeHtml(account.serverName)} · </span>${U.escapeHtml(account.email)}` : U.escapeHtml(selected);
+  U.$("#ovwTrendName", rootEl).innerHTML = account ? `<span class="multi-server-only">${U.escapeHtml(account.serverName)} · </span><span data-server-id="${U.escapeAttr(account.serverId)}">${U.escapeHtml(account.email)}</span>` : U.escapeHtml(selected);
 
   lineChart(
     U.$("#ovwTrendChart", rootEl),

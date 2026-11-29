@@ -25,7 +25,7 @@ export function el(tag, attrs = {}, html = "") {
   return node;
 }
 
-// fomrat
+// format
 
 const DASH = "\u2013";
 

@@ -304,7 +304,8 @@ main {
   gap: var(--space-8);
 }
 
-.controls-group .icon-btn {
+.controls-group .icon-btn,
+.foot-email .icon-btn {
   font-size: var(--font-md);
   padding: var(--space-4);
   display: inline-flex;
@@ -318,7 +319,8 @@ main {
   color: var(--text);
   cursor: pointer;
 }
-.controls-group .icon-btn:hover {
+.controls-group .icon-btn:hover,
+.foot-email .icon-btn:hover {
   background: var(--hover);
 }
 
@@ -712,6 +714,24 @@ main {
   padding: 0 var(--space-20) var(--space-32);
   color: var(--text-muted);
   font-size: var(--font-xs);
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.foot-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.foot-email {
+  flex-shrink: 0;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
 }
 
 
@@ -3087,11 +3107,22 @@ tbody tr:hover {
   }
 }
 
+/* Footer email toggle: the label gives way to the icon on mobile. */
+@media (max-width: 768px) {
+  .foot-email-label {
+    display: none;
+  }
+}
+
 /* Touch input target sizing (topbar controls, login codes) */
 @media (pointer: coarse) {
   .controls-group .icon-btn {
       height: var(--control-lg);
       width: var(--control-lg);
+    }
+  .foot-email .icon-btn {
+      height: var(--control-xl);
+      width: var(--control-xl);
     }
   .theme-select {
       min-height: var(--control-lg);

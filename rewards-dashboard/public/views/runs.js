@@ -145,7 +145,7 @@ function renderExits() {
       const detail = isOpen
         ? `<ul class="runacc-list">${(run.accounts || [])
           .map(
-            (a) => `<li class="runacc">
+            (a) => `<li class="runacc" data-server-id="${U.escapeAttr(run.serverId || "")}">
                             ${U.statusPill(a.success === true ? "success" : /run cancelled|stopped/i.test(a.error || "") ? "stopped" : "error")}
                             <span class="runacc-email">${U.escapeHtml(a.email)}</span>
                             <span class="runacc-detail">${U.escapeHtml(a.error ? a.error : `${U.fmtSigned(a.collected)} pts`)}</span>

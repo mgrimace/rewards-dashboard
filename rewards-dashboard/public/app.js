@@ -12,6 +12,7 @@ import { createThemeSelector } from "./themeSelector.js";
 import { api, invalidate, selectedServer, selectServer } from "./api.js";
 import { setServerPresentation } from "./serverViews.js";
 import * as U from "./util.js";
+import { initEmailMask } from "./emailMask.js";
 
 import overview from "./views/overview.js";
 import accounts from "./views/accounts.js";
@@ -149,6 +150,7 @@ function initTheme() {
   );
   setMode(currentMode, false);
 
+  initEmailMask(selectedServer);
   els.modeToggle.addEventListener("click", () =>
     setMode(currentMode === "dark" ? "light" : "dark", true),
   );
@@ -535,7 +537,7 @@ function renderCodes() {
         Math.round((Date.parse(c.expiresAt) - Date.now()) / 1000),
       );
       return `
-                <div class="login-code-card">
+                <div class="login-code-card" data-server-id="${U.escapeAttr(c.serverId || "")}">
                     <div class="login-code-number">${U.escapeHtml(c.number)}</div>
                     <div class="login-code-info">
                         <span class="login-code-name">${U.escapeHtml(c.userName)}</span>

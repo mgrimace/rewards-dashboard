@@ -1,3 +1,5 @@
+import { registerAccounts } from "./emailMask.js";
+
 const SERVER_KEY = "rewards_dashboard_server";
 
 export function selectedServer() {
@@ -43,6 +45,7 @@ async function call(method, path, body, global = false, serverId = selectedServe
     err.body = data;
     throw err;
   }
+  if (path.startsWith("/api/accounts") && data?.accounts) registerAccounts(serverId, data.accounts);
   return data ?? {};
 }
 

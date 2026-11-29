@@ -342,7 +342,7 @@ function renderAccountPanel(a, live) {
     </details>`;
 
   return `
-    <div class="panel account-detail-panel">
+    <div class="panel account-detail-panel" data-server-id="${U.escapeAttr(a.serverId)}">
       <div class="account-primary-row">
         ${statusRail}
         <div class="account-card-main">
