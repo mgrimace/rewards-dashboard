@@ -3025,7 +3025,6 @@ tbody tr:hover {
       width: var(--control-md);
       justify-content: center;
       padding: 0;
-      border-radius: var(--radius-md);
     }
   .status-badge .dot {
       display: none;

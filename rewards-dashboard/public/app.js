@@ -99,8 +99,6 @@ const ctx = {
   refresh: () => refreshActive(true),
 };
 
-// theme
-
 let currentThemeId = null;
 let currentMode = "light";
 let themeSelector = null;
@@ -109,7 +107,8 @@ const findTheme = (id) => themes.find((t) => t.id === id) || themes[0] || null;
 
 function setMode(mode, persist) {
   currentMode = mode;
-  els.modeIcon.textContent = mode === "dark" ? "\u2600" : "\u263D";
+  els.modeIcon.classList.toggle("ph-sun", mode === "dark");
+  els.modeIcon.classList.toggle("ph-moon", mode !== "dark");
   const label =
     mode === "dark" ? "Switch to light mode" : "Switch to dark mode";
   els.modeToggle.setAttribute("aria-label", label);
@@ -155,8 +154,6 @@ function initTheme() {
     setMode(currentMode === "dark" ? "light" : "dark", true),
   );
 }
-
-// tabs
 
 function initTabs() {
   els.tabBar.innerHTML = VIEWS.map(
@@ -238,8 +235,6 @@ function redrawActive() {
   const view = currentView();
   if (view?.redraw) view.redraw(ctx);
 }
-
-// live
 
 function connectStream() {
   const es = new EventSource(`/api/events?serverId=${encodeURIComponent(selectedServer())}`);
@@ -347,32 +342,30 @@ function renderStatusBadge() {
 }
 
 function renderFooter() {
-    // Use the els object instead of querying the DOM every time
-    const { footerStatus, footerScriptVersion } = els;
+  const { footerStatus, footerScriptVersion } = els;
+  if (!footerStatus) return;
 
-    if (!footerStatus) return;
+  const s = state.status;
+  const outcome = s?.botOutcome;
 
-    const s = state.status;
-    const outcome = s?.botOutcome;
-
-    footerStatus.textContent = !s
-        ? "Connecting…"
-        : !s.reachable
-          ? "Disconnected"
-          : outcome === "error"
-            ? "Error"
-            : outcome === "interrupted"
-              ? "Interrupted"
-            : outcome === "stopped"
-              ? "Stopped"
+  footerStatus.textContent = !s
+    ? "Connecting…"
+    : !s.reachable
+      ? "Disconnected"
+      : outcome === "error"
+        ? "Error"
+        : outcome === "interrupted"
+          ? "Interrupted"
+          : outcome === "stopped"
+            ? "Stopped"
             : outcome === "success"
               ? "Success"
               : s.botRunning
                 ? "Running"
                 : "Connected";
 
-    footerScriptVersion.textContent =
-        `Microsoft Rewards Script:${s?.version || "\u2013"}`;
+  footerScriptVersion.textContent =
+    `Microsoft Rewards Script:${s?.version || "\u2013"}`;
 }
 
 function renderControlStrip() {

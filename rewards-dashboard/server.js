@@ -23,7 +23,7 @@ const { credentialRedactor } = require("./lib/redact");
 const { migrateServerData, NO_LEGACY_SERVER } = require("./lib/serverDataMigration");
 const { backupBeforeMigration, exportLegacyDatabase } = require("./lib/legacyExport");
 
-// confg
+// Configuration
 const PORT = Number(process.env.PORT || 8890);
 const CONTROL_API_URL =
   process.env.CONTROL_API_URL || "http://microsoft-rewards-script:3010";
@@ -116,15 +116,13 @@ const runtimeErrors = new Map();
 const AUTH_HINT = "Control API authentication was rejected. Check the connection token.";
 
 function createRuntime(server) {
-const config = connections.getClientConfig(server.id);
-const client = new ControlApiClient(config);
-const scrub = client.redact;
-const scrubError = scrub;
-const runtimeLog = (level, message) => log(level, scrubError(message));
-const activityClient = client;
-const store = new Store({ db, serverId: server.id });
-const pendingLoginCodes = new PendingLoginCodes();
-const hub = multiHub.addServer(server.id, client, { sanitize: scrub });
+  const config = connections.getClientConfig(server.id);
+  const client = new ControlApiClient(config);
+  const scrub = client.redact;
+  const runtimeLog = (level, message) => log(level, scrub(message));
+  const store = new Store({ db, serverId: server.id });
+  const pendingLoginCodes = new PendingLoginCodes();
+  const hub = multiHub.addServer(server.id, client, { sanitize: scrub });
 // Structured per-activity data from the Control API (/history + /status extras).
 let activity;
 try {
@@ -182,7 +180,6 @@ function describeRemoteSchedule(sched) {
   };
 }
 
-// live
 const backend = {
   reachable: false,
   authRequired: false,
@@ -239,7 +236,6 @@ function currentState() {
   };
 }
 
-// live logg sse
 hub.on("entry", (entry) => {
   try {
     if (!entry) return;
@@ -285,13 +281,12 @@ hub.on("status", (status) => {
     }
     // Capture /status extras (earnable, searchSummary...) before the next run
     // replaces them, and pull the finished run from /history.
-    activity.syncSoon(activityClient, status);
+    activity.syncSoon(client, status);
   }
 
   hub.broadcast("state", currentState());
 });
 
-// poll
 async function pollOnce() {
   let health;
   try {
@@ -374,7 +369,7 @@ async function pollOnce() {
     backend.bot = null;
     if (e.statusCode === 401 || e.statusCode === 403) authFailed = true;
     backend.lastError =
-      authFailed ? AUTH_HINT : `Status unavailable (${scrubError(e.message)})`;
+      authFailed ? AUTH_HINT : `Status unavailable (${scrub(e.message)})`;
   }
 
   // The bot's own /schedule endpoint is optional - older bot images (or ones
@@ -403,12 +398,12 @@ async function pollLoop() {
       if (stopped) return;
       // Boot backfill, and a safety net if an exit event was missed.
       if (backend.reachable && backend.authOk && activity.needsSync(backend.bot))
-        activity.syncSoon(activityClient, backend.bot);
+        activity.syncSoon(client, backend.bot);
     } catch (e) {
       if (stopped) return;
       backend.reachable = false;
       backend.bot = null;
-      backend.lastError = scrubError(e.message);
+      backend.lastError = scrub(e.message);
       backend.checkedAt = new Date().toISOString();
     }
     hub.broadcast("state", currentState());
@@ -435,7 +430,23 @@ async function stop() {
   store.close();
 }
 
-return { server, client, store, activity, scheduler, pendingLoginCodes, hub, backend, currentState, describeSchedule, describeRemoteSchedule, scrub, scrubError, start, stop, isActive: () => !stopped };
+  return {
+    server,
+    client,
+    store,
+    activity,
+    scheduler,
+    pendingLoginCodes,
+    hub,
+    backend,
+    currentState,
+    describeSchedule,
+    describeRemoteSchedule,
+    scrub,
+    start,
+    stop,
+    isActive: () => !stopped,
+  };
 }
 
 // helpers
@@ -571,7 +582,7 @@ async function forwardRequest(runtime, res, method, apiPath, body, retryComplete
     ) {
       return forwardRequest(runtime, res, method, apiPath, body, false);
     }
-    const payload = runtime.scrubError(
+    const payload = runtime.scrub(
       e.body && typeof e.body === "object"
         ? e.body
         : { error: e.message || "Control API unreachable" },
@@ -811,7 +822,6 @@ async function handleApi(req, res, url) {
   const serverId = req.headers["x-server-id"] || searchParams.get("serverId");
   const runtime = serverId ? runtimes.get(serverId) : null;
 
-  // live
   if (pathname === "/api/events" && method === "GET") {
     const snapshot = runtime ? runtime.currentState() : {
       reachable: false, authOk: false, timezone: TIMEZONE, codes: [],
@@ -867,7 +877,6 @@ async function handleApi(req, res, url) {
   const { client, store, activity, scheduler, pendingLoginCodes, hub, backend, currentState, describeSchedule, describeRemoteSchedule } = runtime;
   const forward = (response, verb, apiPath, body) => forwardRequest(runtime, response, verb, apiPath, body);
 
-  // read
   if (pathname === "/api/summary" && method === "GET") {
     return sendJson(res, 200, {
       status: currentState(),
@@ -884,7 +893,7 @@ async function handleApi(req, res, url) {
       const data = await client.get("/accounts");
       apiAccounts = data.accounts || [];
     } catch (e) {
-      apiError = e.statusCode === 401 ? AUTH_HINT : runtime.scrubError(e.message);
+      apiError = e.statusCode === 401 ? AUTH_HINT : runtime.scrub(e.message);
     }
     const historyDays = Math.min(
       3650,
@@ -926,7 +935,7 @@ async function handleApi(req, res, url) {
       const data = await client.get(`/history?limit=${limit}`);
       exits = data.runs || [];
     } catch (e) {
-      apiError = e.statusCode === 401 ? AUTH_HINT : runtime.scrubError(e.message);
+      apiError = e.statusCode === 401 ? AUTH_HINT : runtime.scrub(e.message);
     }
     return sendJson(res, 200, {
       runs: store.snapshotRuns(limit, offset),
@@ -991,7 +1000,6 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { codes: pendingLoginCodes.list() });
   }
 
-  // schedule
   if (pathname === "/api/schedule") {
     if (method === "GET") {
       return sendJson(res, 200, {
@@ -1024,7 +1032,7 @@ async function handleApi(req, res, url) {
           });
         } catch (e) {
           const status = e.statusCode || 502;
-          const payload = runtime.scrubError(
+          const payload = runtime.scrub(
             e.body && typeof e.body === "object"
               ? e.body
               : { error: e.message || "Control API unreachable" },
@@ -1042,7 +1050,7 @@ async function handleApi(req, res, url) {
         });
       } catch (e) {
         return sendJson(res, e.code === "BAD_REQUEST" ? 400 : 500, {
-          error: runtime.scrubError(e.message),
+          error: runtime.scrub(e.message),
         });
       }
     }
@@ -1061,7 +1069,6 @@ async function handleApi(req, res, url) {
     });
   }
 
-  // config
   if (pathname === "/api/config") {
     if (method === "GET") {
       const reveal = searchParams.get("reveal") === "1" ? "?reveal=1" : "";
@@ -1081,7 +1088,6 @@ async function handleApi(req, res, url) {
     return forward(res, "POST", "/config/sync", {});
   }
 
-  // diag
   if (pathname === "/api/diagnostics" && method === "GET") {
     return forward(res, "GET", "/diagnostics");
   }
@@ -1132,7 +1138,7 @@ async function handleApi(req, res, url) {
       });
       return res.end(sanitized);
     } catch (e) {
-      return sendJson(res, e.statusCode || 502, { error: runtime.scrubError(e.message) });
+      return sendJson(res, e.statusCode || 502, { error: runtime.scrub(e.message) });
     }
   }
 
@@ -1174,7 +1180,7 @@ async function handleApi(req, res, url) {
       hub.broadcast("state", currentState());
       return sendJson(res, 200, { ok: true });
     } catch (e) {
-      return sendJson(res, 500, { error: runtime.scrubError(e.message) });
+      return sendJson(res, 500, { error: runtime.scrub(e.message) });
     }
   }
 

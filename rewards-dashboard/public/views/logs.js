@@ -131,7 +131,7 @@ function download() {
 export default {
   id: "logs",
   label: "Logs",
-  interval: 0, // live — nothing to poll
+  interval: 0,
 
   mount(root, ctx) {
     rootEl = root;
