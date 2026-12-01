@@ -25,6 +25,8 @@
           aria-live="polite"
         >
           <span class="dot" aria-hidden="true"></span>
+          <i class="ph ph-plugs-connected status-icon status-icon-connected" aria-hidden="true"></i>
+          <i class="ph ph-plugs status-icon status-icon-disconnected" aria-hidden="true"></i>
           <span id="statusText">Connecting&hellip;</span>
         </p>
         <div class="controls-group">
@@ -35,11 +37,19 @@
             aria-label="Switch to dark mode"
             title="Switch to dark mode"
           >
-            <span id="modeIcon" aria-hidden="true">&#9789;</span>
+            <i id="modeIcon" class="ph ph-moon" aria-hidden="true"></i>
           </button>
           <div class="theme-select-wrapper">
-            <label for="themeSelect" class="visually-hidden">Theme</label>
-            <select id="themeSelect" class="theme-select"></select>
+            <button type="button" id="themeSelect" class="theme-select" aria-haspopup="listbox" aria-controls="themeMenu" aria-expanded="false">
+              <span class="theme-preview" aria-hidden="true">
+                <span class="theme-preview-dot theme-preview-accent"></span>
+                <span class="theme-preview-dot theme-preview-positive"></span>
+                <span class="theme-preview-dot theme-preview-negative"></span>
+              </span>
+              <span id="themeSelectLabel"></span>
+              <span class="theme-select-caret" aria-hidden="true">&#9662;</span>
+            </button>
+            <div id="themeMenu" class="theme-menu" role="listbox" aria-label="Theme" hidden></div>
           </div>
         </div>
       </div>
@@ -53,6 +63,10 @@
      depend on which section you happen to be looking at. -->
     <div class="control-strip">
       <div class="ctl-state">
+        <label class="field field--inline multi-server-only">
+          <span>Server</span>
+          <select id="serverSelect" class="input" aria-label="Target server"></select>
+        </label>
         <span id="ctlPill" class="pill pill-idle">Idle</span>
         <span id="ctlDetail" class="ctl-detail">&ndash;</span>
       </div>
@@ -111,11 +125,19 @@
     </main>
 
     <footer class="foot">
+        <div class="foot-info">
         <span id="footerVersion"></span>
         <span class="foot-separator">•</span>
         <span id="footerScriptVersion"></span>
         <span class="foot-separator">•</span>
         <span id="footerStatus">Connecting…</span>
+        </div>
+        <span class="foot-email">
+          <span class="foot-email-label">Show/Hide Email Addresses</span>
+          <button type="button" id="emailToggle" class="icon-btn" aria-pressed="false" aria-label="Hide email addresses" title="Hide email addresses">
+            <i class="ph ph-eye" aria-hidden="true"></i>
+          </button>
+        </span>
     </footer>
 
     <script src="/version.js"></script>
