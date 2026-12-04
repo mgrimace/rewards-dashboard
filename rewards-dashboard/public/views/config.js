@@ -1,5 +1,6 @@
 import * as U from "../util.js";
 import { api } from "../api.js";
+import { parseGoalInput, findGoal, withGoal } from "../pointsGoal.js";
 
 const REDACTED = "***REDACTED***";
 
@@ -726,7 +727,7 @@ function renderSettings() {
         <div class="acc-detail-group">
             <h3 class="acc-detail-group-title">${U.escapeHtml(title)}</h3>
             ${toggles.length ? `<div class="switch-grid">${toggles.map(switchHtml).join("")}</div>` : ""}
-            ${title === "Webhooks" ? webhookFilterTipHtml() : ""}
+            ${title === "Webhooks" ? webhookFilterTipHtml() + pointsGoalHtml() : ""}
             ${fields
           ? `<div class="field-grid">${Object.entries(fields)
             .map(([path, def]) => fieldHtml(path, def))
@@ -888,6 +889,50 @@ function webhookFilterTipHtml() {
         </p>`;
 }
 
+const GOAL_FILTER_PATH = "webhook.webhookLogFilter";
+
+function pointsGoalHtml() {
+  const filter = getDeep(loaded, GOAL_FILTER_PATH) || {};
+  const current = findGoal(filter.regexPatterns);
+  const blacklist = filter.mode === "blacklist";
+  let status = "";
+  if (blacklist) {
+    status =
+      "The webhook filter is in <strong>blacklist</strong> mode, where a matching line is silenced rather than sent. Switch it to whitelist to use a goal.";
+  } else if (current && filter.enabled === false) {
+    status =
+      "Goal saved, but <strong>Webhook log filter</strong> is off, so every log line is being sent anyway. Turn it on to get only the goal alert.";
+  } else if (current) {
+    status = `Alerting when an account finishes a run with <strong>${current.goal.toLocaleString()}</strong> points or more.`;
+  }
+  return `
+        <div class="notice notice--info cfg-tip">
+            <strong>Points goal alert:</strong>
+            Get a notification when an account&rsquo;s balance reaches this many points <em>or more</em>,
+            e.g. enough to redeem a reward. It matches any balance at or above the goal (not just the exact number),
+            checked at the end of each account&rsquo;s run. It will keep alerting every run until you
+            redeem and raise or clear the goal.
+            <span class="notice-actions">
+                <input id="cfgGoalInput" class="input cfg-goal-input" type="number" inputmode="numeric" min="1" step="1"
+                    aria-label="Points goal" placeholder="e.g. 6500" value="${current ? current.goal : ""}" ${blacklist ? "disabled" : ""}>
+                <button type="button" id="cfgGoalSave" class="btn btn-primary btn-small" ${blacklist ? "disabled" : ""}>${current ? "Update goal" : "Set goal"}</button>
+                ${current ? '<button type="button" id="cfgGoalClear" class="btn btn-small">Clear</button>' : ""}
+                ${status ? `<span class="notice-sub">${status}</span>` : ""}
+            </span>
+        </div>`;
+}
+
+async function commitGoal(goal) {
+  const filter = getDeep(loaded, GOAL_FILTER_PATH) || {};
+  const patterns = withGoal(filter.regexPatterns, goal);
+  const patch = nest(`${GOAL_FILTER_PATH}.regexPatterns`, patterns);
+  await save(
+    patch,
+    goal == null ? "points goal cleared" : `points goal \u2192 ${goal.toLocaleString()}`,
+  );
+  afterSave(patch);
+}
+
 function bindFieldEvents(host) {
   host.querySelectorAll("input.input[data-path]").forEach((input) => {
     if (input.disabled) return; // locked/redacted - nothing to bind
@@ -996,6 +1041,31 @@ function bindFieldEvents(host) {
       }
     });
   });
+
+  const goalInput = U.$("#cfgGoalInput", host);
+  const goalSave = U.$("#cfgGoalSave", host);
+  const goalClear = U.$("#cfgGoalClear", host);
+  const runGoal = async (goal) => {
+    [goalInput, goalSave, goalClear].forEach((el) => el && (el.disabled = true));
+    try {
+      await commitGoal(goal);
+    } catch {
+      // save() already explained why
+      [goalInput, goalSave, goalClear].forEach((el) => el && (el.disabled = false));
+    }
+  };
+  goalSave?.addEventListener("click", () => {
+    const goal = parseGoalInput(goalInput.value);
+    if (goal == null) {
+      U.toast("Enter a whole number of points, e.g. 6500.", "error");
+      return;
+    }
+    runGoal(goal);
+  });
+  goalInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") goalSave?.click();
+  });
+  goalClear?.addEventListener("click", () => runGoal(null));
 
   const tipBtn = U.$("#cfgWebhookFilterTipBtn", host);
   tipBtn?.addEventListener("click", async () => {

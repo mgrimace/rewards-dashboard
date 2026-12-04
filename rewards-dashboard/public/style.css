@@ -2659,6 +2659,14 @@ tbody tr:hover {
   margin-bottom: var(--space-10);
 }
 
+/* Points-goal number input inside a notice's action row (.input is width: 100%) */
+.cfg-goal-input {
+  width: auto;
+  height: var(--control-sm); /* matches the .btn-small beside it; touch steps up in the mobile Config block */
+  min-width: 0; /* an <input> won't shrink below its intrinsic width otherwise, ignoring the basis */
+  flex: 0 1 var(--field-grow-basis);
+}
+
 .editor {
   font-family: var(--mono);
   font-size: var(--font-xs);
@@ -3480,6 +3488,22 @@ tbody tr:hover {
 @media (max-width: 768px) {
   .switch-grid {
       grid-template-columns: 1fr;
+    }
+}
+
+/* Points-goal input (touch): match the buttons beside it (.btn steps up to
+   --control-lg on touch); 16px stops iOS zooming on focus */
+@media (pointer: coarse) {
+  .cfg-goal-input {
+      height: var(--control-lg);
+      font-size: var(--font-md);
+    }
+}
+
+/* Points-goal input (phone): its own full-width row above the buttons */
+@media (max-width: 600px) {
+  .cfg-goal-input {
+      flex: 1 1 100%;
     }
 }
 
