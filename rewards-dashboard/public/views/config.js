@@ -1,6 +1,6 @@
 import * as U from "../util.js";
 import { api } from "../api.js";
-import { parseGoalInput, findGoal, withGoal } from "../pointsGoal.js";
+import { findGoal, withGoal, goalAction, goalButtonLabel } from "../pointsGoal.js";
 
 const REDACTED = "***REDACTED***";
 
@@ -1054,13 +1054,19 @@ function bindFieldEvents(host) {
       [goalInput, goalSave, goalClear].forEach((el) => el && (el.disabled = false));
     }
   };
+  const savedGoal = () =>
+    findGoal(getDeep(loaded, GOAL_FILTER_PATH)?.regexPatterns)?.goal ?? null;
   goalSave?.addEventListener("click", () => {
-    const goal = parseGoalInput(goalInput.value);
-    if (goal == null) {
+    const action = goalAction(goalInput.value, savedGoal());
+    if (action.type === "invalid") {
       U.toast("Enter a whole number of points, e.g. 6500.", "error");
       return;
     }
-    runGoal(goal);
+    runGoal(action.type === "clear" ? null : action.goal);
+  });
+  // Emptying the field with a goal saved turns the button into "Clear goal".
+  goalInput?.addEventListener("input", () => {
+    if (goalSave) goalSave.textContent = goalButtonLabel(goalInput.value, savedGoal());
   });
   goalInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") goalSave?.click();

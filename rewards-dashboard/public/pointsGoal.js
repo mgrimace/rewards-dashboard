@@ -74,3 +74,19 @@ export function withGoal(patterns, goal) {
   );
   return goal == null ? kept : [...kept, buildGoalPattern(goal)];
 }
+
+// What the Set/Update button should do for what is currently typed.
+// `current` is the saved goal (a number) or null/undefined when none is saved.
+// A blank field with a saved goal means "turn it off"; a blank field with
+// nothing saved has nothing to do, so it is reported as invalid input.
+export function goalAction(raw, current) {
+  const blank = String(raw ?? "").trim() === "";
+  if (blank) return current != null ? { type: "clear" } : { type: "invalid" };
+  const goal = parseGoalInput(raw);
+  return goal == null ? { type: "invalid" } : { type: "set", goal };
+}
+
+export function goalButtonLabel(raw, current) {
+  if (current == null) return "Set goal";
+  return goalAction(raw, current).type === "clear" ? "Clear goal" : "Update goal";
+}
