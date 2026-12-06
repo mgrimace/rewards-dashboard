@@ -39,6 +39,8 @@ class Scheduler {
     this.lastTriggeredAt = null;
     this.lastResult = null;
     this.lastHandledScheduledAt = null;
+    this.pendingRecoveryAt = null;
+    this.recoveryAttempts = 0;
     this.firing = false;
     this.stopped = false;
   }
@@ -46,7 +48,7 @@ class Scheduler {
   init() {
     this.stopped = false;
     const saved = this.store.getSchedule();
-    const missedScheduledAt = saved?.nextRunAt || null;
+    const missedScheduledAt = saved?.pendingRecoveryAt || saved?.nextRunAt || null;
     if (saved && typeof saved === "object") {
       this.config = {
         enabled: Boolean(saved.enabled),
@@ -162,6 +164,7 @@ class Scheduler {
       lastTriggeredAt: this.lastTriggeredAt,
       lastResult: this.lastResult,
       lastHandledScheduledAt: this.lastHandledScheduledAt,
+      pendingRecoveryAt: this.pendingRecoveryAt,
       nextRunAt: this.nextRunAt ? this.nextRunAt.toISOString() : null,
     });
   }
@@ -202,7 +205,9 @@ class Scheduler {
     if (this.stopped || this.firing) return;
     this.firing = true;
     this.lastTriggeredAt = new Date().toISOString();
-    this.lastHandledScheduledAt = scheduledAt;
+    // A recovered run stays pending until the API gives a definitive answer.
+    let settled = true;
+    if (!recovered) this.lastHandledScheduledAt = scheduledAt;
 
     try {
       this._persist();
@@ -228,14 +233,24 @@ class Scheduler {
               : "Scheduled run started.",
           );
         } catch (e) {
+          const transient = !e.statusCode || e.statusCode >= 500;
+          if (recovered && transient && ++this.recoveryAttempts < 5) settled = false;
           this.lastResult =
             e.statusCode === 409
               ? "skipped (the API already had a run active)"
               : `failed: ${e.message}`;
-          this.log("warn", `Scheduled run could not start: ${e.message}`);
+          this.log(
+            "warn",
+            `Scheduled run could not start${settled ? "" : " (will retry)"}: ${e.message}`,
+          );
         }
       }
     } finally {
+      if (recovered && settled) {
+        this.lastHandledScheduledAt = scheduledAt;
+        this.pendingRecoveryAt = null;
+        this.recoveryAttempts = 0;
+      }
       try {
         if (!this.stopped) {
           this._persist();
@@ -267,6 +282,12 @@ class Scheduler {
     return indexes.sort((a, b) => a - b);
   }
 
+  // Called after a poll confirms the Control API is reachable and authorised.
+  resumeRecovery() {
+    if (!this.pendingRecoveryAt || this.firing || this.stopped) return;
+    void this._fire({ scheduledAt: this.pendingRecoveryAt, recovered: true });
+  }
+
   _recoverMissedRun(scheduledAt) {
     if (
       !this.config.enabled ||
@@ -284,10 +305,16 @@ class Scheduler {
         ageMinutes <= this.config.misfireGraceMinutes);
 
     if (shouldRun) {
-      setTimeout(() => void this._fire({ scheduledAt, recovered: true }), 0);
+      this.pendingRecoveryAt = scheduledAt;
+      this.log(
+        "info",
+        `Scheduled run at ${scheduledAt} was missed; it will start once the Control API is reachable.`,
+      );
+      this._persist();
       return;
     }
 
+    this.pendingRecoveryAt = null;
     this.lastHandledScheduledAt = scheduledAt;
     this.lastResult =
       this.config.misfirePolicy === "grace-period"

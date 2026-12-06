@@ -389,6 +389,7 @@ async function pollOnce() {
   backend.schedule = describeSchedule(scheduler.get());
 
   backend.authOk = !authFailed;
+  if (backend.authOk && backend.bot) scheduler.resumeRecovery();
 }
 
 async function pollLoop() {
