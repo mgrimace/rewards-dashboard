@@ -50,20 +50,23 @@ function pointsValueTemplate(edited) {
               <select class="input" name="currency">${currencySelectOptions(edited?.currency || "")}</select>
             </label>
             <label class="field field-item">
+              <span>Reward cost (points)</span>
+              <input class="input" name="rewardCost" data-calc="points" type="number" inputmode="decimal" min="0" step="any"
+                autocomplete="off" value="${U.escapeAttr(edited?.rewardCost ?? "")}">
+            </label>
+            <label class="field field-item">
+              <span id="points-worth-label">Is worth${symbol ? ` (${U.escapeHtml(symbol)})` : ""}</span>
+              <input class="input" name="rewardWorth" data-calc="worth" type="number" inputmode="decimal" min="0" step="any"
+                autocomplete="off" value="${U.escapeAttr(edited?.rewardWorth ?? "")}">
+            </label>
+            <label class="field field-item">
               <span id="points-rate-label">Points per 1 ${U.escapeHtml(symbol || "unit")}</span>
               <input class="input" name="pointsPerUnit" type="number" inputmode="decimal" min="0" step="any"
-                autocomplete="off" placeholder="1000" value="${U.escapeAttr(edited?.pointsPerUnit ?? "")}">
+                autocomplete="off" value="${U.escapeAttr(edited?.pointsPerUnit ?? "")}" aria-describedby="points-calc-hint">
             </label>
-            <label class="field field-item">
-              <span>A reward costs (points)</span>
-              <input class="input" data-calc="points" type="number" inputmode="numeric" min="0" step="any" autocomplete="off" placeholder="6500">
-            </label>
-            <label class="field field-item">
-              <span id="points-worth-label">\u2026and is worth${symbol ? ` (${U.escapeHtml(symbol)})` : ""}</span>
-              <input class="input" data-calc="worth" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="5">
-            </label>
+            <button type="button" class="btn btn-warn" data-action="clear-points-value" title="Clear the currency and all values">Clear</button>
           </div>
-          <span id="points-calc-hint" class="field-hint" data-default="Fill in a reward's cost and worth to work out the rate above.">Fill in a reward's cost and worth to work out the rate above.</span>
+          <span id="points-calc-hint" class="field-hint">Points per unit is calculated as reward cost divided by worth. Entering a rate directly clears the reward inputs.</span>
         </div>`;
 }
 
@@ -95,6 +98,12 @@ function formTemplate(edited) {
               autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="connection-token-hint"
               placeholder="${hasToken ? "Stored token (leave blank to keep)" : "Paste token"}">
             <button type="button" class="btn" data-action="toggle-token" aria-controls="connection-token" aria-pressed="false">Show</button>
+            ${hasToken ? `<button type="button" class="btn btn-danger" data-action="arm-clear-token">Delete</button>
+            <span class="acc-delete-confirm" data-token-confirm hidden>
+              <button type="button" class="btn btn-icon" data-action="cancel-clear-token" aria-label="Cancel delete token" title="Cancel delete token"><i class="ph ph-x" aria-hidden="true"></i></button>
+              <button type="button" class="btn btn-danger btn-icon" data-action="clear-token" aria-label="Confirm delete stored token" title="Delete the stored token"><i class="ph ph-trash" aria-hidden="true"></i></button>
+            </span>
+            <input type="hidden" name="clearToken" value="1" disabled>` : ""}
           </div>
           <span id="connection-token-hint" class="field-hint">${hasToken
             ? "A token is stored. If you change the URL, enter the token again or clear it."
@@ -103,7 +112,6 @@ function formTemplate(edited) {
         ${pointsValueTemplate(edited)}
       </div>
       ${nameHidden || urlHidden ? '<p class="hint">Fields containing the stored token are hidden. Leave them blank to keep their existing values.</p>' : ""}
-      ${hasToken ? '<label class="check check--row"><input type="checkbox" name="clearToken"><span>Clear the stored token</span></label>' : ""}
       <div id="connection-message" class="notice" role="status" hidden></div>
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">${edited ? "Save changes" : "Add server"}</button>
@@ -179,12 +187,30 @@ function formValues() {
   const currency = data.get("currency") || null;
   const rateText = String(data.get("pointsPerUnit") ?? "").trim();
   const pointsPerUnit = rateText === "" ? null : Number(rateText);
+  const costText = String(data.get("rewardCost") ?? "").trim();
+  const worthText = String(data.get("rewardWorth") ?? "").trim();
+  const rewardCost = costText === "" ? null : Number(costText);
+  const rewardWorth = worthText === "" ? null : Number(worthText);
+  if ((rewardCost === null) !== (rewardWorth === null) ||
+      (rewardCost !== null && (!(rewardCost > 0) || !(rewardWorth > 0)))) {
+    message("Enter both the reward cost and worth above zero, or leave both blank.", false);
+    return null;
+  }
+  if (rewardCost !== null) {
+    const calculated = rateFromReward(rewardCost, rewardWorth);
+    if (!Number.isFinite(calculated) || calculated <= 0) {
+      message("The calculated rate must be greater than zero after rounding to four decimal places.", false);
+      return null;
+    }
+  }
   if ((currency === null) !== (pointsPerUnit === null) || (pointsPerUnit !== null && !(pointsPerUnit > 0))) {
     message("Set both a currency and a points rate above zero, or leave both blank.", false);
     return null;
   }
   body.currency = currency;
   body.pointsPerUnit = pointsPerUnit;
+  body.rewardCost = rewardCost;
+  body.rewardWorth = rewardWorth;
   return body;
 }
 
@@ -196,22 +222,14 @@ function syncCurrencyLabels() {
   const rate = U.$("#points-rate-label", rootEl);
   const worth = U.$("#points-worth-label", rootEl);
   if (rate) rate.textContent = `Points per 1 ${symbol || "unit"}`;
-  if (worth) worth.textContent = `\u2026and is worth${symbol ? ` (${symbol})` : ""}`;
+  if (worth) worth.textContent = `Is worth${symbol ? ` (${symbol})` : ""}`;
 }
 
 function syncRateFromReward() {
   const points = U.$('#connection-form [data-calc="points"]', rootEl)?.value;
   const worth = U.$('#connection-form [data-calc="worth"]', rootEl)?.value;
-  const hint = U.$("#points-calc-hint", rootEl);
   const rate = rateFromReward(points, worth);
-  if (rate !== null) {
-    U.$('#connection-form [name="pointsPerUnit"]', rootEl).value = String(rate);
-    hint.textContent = `${Number(points).toLocaleString()} pts \u00f7 ${Number(worth).toLocaleString()} = ${rate.toLocaleString()} points per 1`;
-  } else {
-    hint.textContent = points || worth
-      ? "Enter both numbers, each above zero, to work out the rate."
-      : hint.dataset.default;
-  }
+  U.$('#connection-form [name="pointsPerUnit"]', rootEl).value = Number.isFinite(rate) && rate > 0 ? String(rate) : "";
 }
 
 async function run(action) {
@@ -307,6 +325,10 @@ export default {
     });
     root.addEventListener("input", (event) => {
       if (event.target.matches?.("#connection-form [data-calc]")) syncRateFromReward();
+      else if (event.target.matches?.('#connection-form [name="pointsPerUnit"]')) {
+        U.$('#connection-form [name="rewardCost"]', rootEl).value = "";
+        U.$('#connection-form [name="rewardWorth"]', rootEl).value = "";
+      }
     });
     root.addEventListener("change", (event) => {
       if (event.target.matches?.('#connection-form [name="currency"]')) syncCurrencyLabels();
@@ -335,6 +357,34 @@ export default {
         input.type = show ? "text" : "password";
         button.textContent = show ? "Hide" : "Show";
         button.setAttribute("aria-pressed", String(show));
+        return;
+      }
+      if (action === "clear-points-value") {
+        const form = U.$("#connection-form", rootEl);
+        U.$('[name="currency"]', form).value = "";
+        for (const name of ["rewardCost", "rewardWorth", "pointsPerUnit"]) U.$(`[name="${name}"]`, form).value = "";
+        syncCurrencyLabels();
+        return;
+      }
+      if (["arm-clear-token", "cancel-clear-token", "clear-token"].includes(action)) {
+        const form = U.$("#connection-form", rootEl);
+        const armBtn = U.$('[data-action="arm-clear-token"]', form);
+        const confirmEl = U.$("[data-token-confirm]", form);
+        if (action === "clear-token") {
+          if (!U.confirmReady(armedAt)) return;
+          const input = U.$("#connection-token", form);
+          input.value = "";
+          input.disabled = true;
+          input.placeholder = "Token will be deleted on save";
+          U.$('[name="clearToken"]', form).disabled = false;
+          U.$('[data-action="toggle-token"]', form).disabled = true;
+          U.$("#connection-token-hint", form).textContent = "The stored token is removed when you save changes.";
+        }
+        armedAt = action === "arm-clear-token" ? performance.now() : null;
+        confirmEl.hidden = action !== "arm-clear-token";
+        armBtn.hidden = action !== "cancel-clear-token";
+        if (action === "cancel-clear-token") armBtn.focus();
+        else if (action === "arm-clear-token") U.$('[data-action="cancel-clear-token"]', form).focus();
         return;
       }
       if (action === "arm-remove" || action === "cancel-remove") {

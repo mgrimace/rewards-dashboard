@@ -96,7 +96,7 @@ Two features are gated on the _API_ side, and are off by default:
 **Connections** - add, edit, test, enable, disable, reorder and remove servers.
 
 > [!TIP]
-> Each server can optionally store a currency and a user-specified **points to reward** conversion rate. The Overview page's `pts | $` toggle then shows estimated reward value based on each account's number of points. 
+> Each server can optionally store a currency and a **points to reward** conversion rate. Enter a reward's points cost and its currency value to calculate the rate, or enter the points-per-unit rate directly. The Overview page's `pts | $` toggle then shows estimated reward value based on each account's number of points.
 
 > [!TIP]
 > With multiple configured servers, select a server in the control strip for run controls, Schedule, Config and Diagnostics; Overview and Accounts combine enabled servers.

@@ -1041,6 +1041,14 @@ main {
   background: var(--negative-bg);
 }
 
+.btn-warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.btn-warn:hover:not(:disabled) {
+  background: var(--amber-bg);
+}
+
 .btn-icon {
   width: var(--control-md);
   padding: 0;
@@ -2807,9 +2815,10 @@ tbody tr:hover {
 .points-value-title {
   font-weight: 600;
 }
-/* Two columns: currency + rate, then the reward-cost/worth calculator pair */
+/* Worth and rate are short numbers, so they get half the width of the others. */
 .points-value .field-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 2fr 2fr 1fr 1fr auto;
+  align-items: end;
 }
 .input-group {
   display: flex;
@@ -3418,11 +3427,9 @@ tbody tr:hover {
       padding-left: 0;
     }
   }
-  /* Points value fields: one column on phones */
-  @media (max-width: 600px) {
-    .points-value .field-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  /* Points value fields stack on mobile. */
+  .points-value .field-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Activity summary chips: icons and counts only. The words stay for screen
