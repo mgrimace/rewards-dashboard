@@ -1,4 +1,5 @@
 import * as U from "../util.js";
+import { currencyOptions, currencySymbol, rateFromReward } from "../pointsValue.js";
 
 let rootEl;
 let context;
@@ -9,6 +10,62 @@ let dragging = null;
 let armedRemove = null; // two-step remove, same pattern as the accounts page
 let armedAt = null;
 let refreshSequence = 0;
+
+let currencyChoices = null;
+
+function currencySelectOptions(selected) {
+  currencyChoices ||= currencyOptions();
+  const options = [...currencyChoices];
+  // keep a stored value selectable even if this browser's list lacks it
+  if (selected && !options.some((option) => option.code === selected))
+    options.push({ code: selected, label: selected });
+  return `<option value="">Not set</option>${options.map((option) =>
+    `<option value="${U.escapeAttr(option.code)}"${option.code === selected ? " selected" : ""}>${U.escapeHtml(option.label)}</option>`).join("")}`;
+}
+
+// "$1", "CHF 1", "\u20ac1": one unit of the currency, formatted by Intl.
+function oneUnit(code) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: code, maximumFractionDigits: 0 }).format(1);
+  } catch {
+    return `${code} 1`;
+  }
+}
+
+function valueMeta(connection) {
+  return connection.currency && connection.pointsPerUnit
+    ? ` \u00b7 ${Number(connection.pointsPerUnit).toLocaleString()} pts per ${oneUnit(connection.currency)}`
+    : "";
+}
+
+function pointsValueTemplate(edited) {
+  const symbol = edited?.currency ? currencySymbol(edited.currency) : "";
+  return `
+        <div class="field-item field-wide points-value" role="group" aria-labelledby="points-value-title">
+          <span id="points-value-title" class="points-value-title">Points value <span class="field-hint">(optional)</span></span>
+          <span class="field-hint">Show this server's points as an estimated amount on the Overview. Rates differ by country and reward, so enter what you actually redeem for.</span>
+          <div class="field-grid">
+            <label class="field field-item">
+              <span>Currency</span>
+              <select class="input" name="currency">${currencySelectOptions(edited?.currency || "")}</select>
+            </label>
+            <label class="field field-item">
+              <span id="points-rate-label">Points per 1 ${U.escapeHtml(symbol || "unit")}</span>
+              <input class="input" name="pointsPerUnit" type="number" inputmode="decimal" min="0" step="any"
+                autocomplete="off" placeholder="1000" value="${U.escapeAttr(edited?.pointsPerUnit ?? "")}">
+            </label>
+            <label class="field field-item">
+              <span>A reward costs (points)</span>
+              <input class="input" data-calc="points" type="number" inputmode="numeric" min="0" step="any" autocomplete="off" placeholder="6500">
+            </label>
+            <label class="field field-item">
+              <span id="points-worth-label">\u2026and is worth${symbol ? ` (${U.escapeHtml(symbol)})` : ""}</span>
+              <input class="input" data-calc="worth" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="5">
+            </label>
+          </div>
+          <span id="points-calc-hint" class="field-hint" data-default="Fill in a reward's cost and worth to work out the rate above.">Fill in a reward's cost and worth to work out the rate above.</span>
+        </div>`;
+}
 
 function formTemplate(edited) {
   const nameHidden = Boolean(edited?.nameRedacted);
@@ -43,6 +100,7 @@ function formTemplate(edited) {
             ? "A token is stored. If you change the URL, enter the token again or clear it."
             : "Stored on the dashboard and never displayed again."}</span>
         </div>
+        ${pointsValueTemplate(edited)}
       </div>
       ${nameHidden || urlHidden ? '<p class="hint">Fields containing the stored token are hidden. Leave them blank to keep their existing values.</p>' : ""}
       ${hasToken ? '<label class="check check--row"><input type="checkbox" name="clearToken"><span>Clear the stored token</span></label>' : ""}
@@ -82,7 +140,7 @@ function render() {
                 <h3>${U.escapeHtml(connection.name)}</h3>
                 <span class="pill ${connection.status === "connected" ? "pill-success" : connection.status === "disabled" ? "pill-idle" : "pill-warn"}">${U.escapeHtml(connection.status)}</span>
               </div>
-              <span class="connection-meta">${U.escapeHtml(connection.apiUrl)} · ${connection.checkedAt ? `Checked ${U.escapeHtml(U.fmtDateTime(connection.checkedAt))}` : "Not checked yet"}${connection.lastError ? ` · ${U.escapeHtml(connection.lastError)}` : ""}</span>
+              <span class="connection-meta">${U.escapeHtml(connection.apiUrl)}${U.escapeHtml(valueMeta(connection))} · ${connection.checkedAt ? `Checked ${U.escapeHtml(U.fmtDateTime(connection.checkedAt))}` : "Not checked yet"}${connection.lastError ? ` · ${U.escapeHtml(connection.lastError)}` : ""}</span>
             </div>
             <div class="connection-actions">
               <button type="button" class="btn btn-small" data-action="edit" data-id="${U.escapeAttr(connection.id)}">Edit</button>
@@ -118,7 +176,42 @@ function formValues() {
   if (!edited?.apiUrlRedacted || data.get("apiUrl")) body.apiUrl = data.get("apiUrl");
   const token = data.get("apiToken");
   if (token || data.has("clearToken") || editing === "new") body.apiToken = data.has("clearToken") ? "" : token;
+  const currency = data.get("currency") || null;
+  const rateText = String(data.get("pointsPerUnit") ?? "").trim();
+  const pointsPerUnit = rateText === "" ? null : Number(rateText);
+  if ((currency === null) !== (pointsPerUnit === null) || (pointsPerUnit !== null && !(pointsPerUnit > 0))) {
+    message("Set both a currency and a points rate above zero, or leave both blank.", false);
+    return null;
+  }
+  body.currency = currency;
+  body.pointsPerUnit = pointsPerUnit;
   return body;
+}
+
+// Keep the currency symbol in the labels, and fill the rate from a reward's
+// cost and worth ("6,500 pts is worth 5" -> 1,300 points per 1).
+function syncCurrencyLabels() {
+  const code = U.$('#connection-form [name="currency"]', rootEl)?.value;
+  const symbol = code ? currencySymbol(code) : "";
+  const rate = U.$("#points-rate-label", rootEl);
+  const worth = U.$("#points-worth-label", rootEl);
+  if (rate) rate.textContent = `Points per 1 ${symbol || "unit"}`;
+  if (worth) worth.textContent = `\u2026and is worth${symbol ? ` (${symbol})` : ""}`;
+}
+
+function syncRateFromReward() {
+  const points = U.$('#connection-form [data-calc="points"]', rootEl)?.value;
+  const worth = U.$('#connection-form [data-calc="worth"]', rootEl)?.value;
+  const hint = U.$("#points-calc-hint", rootEl);
+  const rate = rateFromReward(points, worth);
+  if (rate !== null) {
+    U.$('#connection-form [name="pointsPerUnit"]', rootEl).value = String(rate);
+    hint.textContent = `${Number(points).toLocaleString()} pts \u00f7 ${Number(worth).toLocaleString()} = ${rate.toLocaleString()} points per 1`;
+  } else {
+    hint.textContent = points || worth
+      ? "Enter both numbers, each above zero, to work out the rate."
+      : hint.dataset.default;
+  }
 }
 
 async function run(action) {
@@ -211,6 +304,12 @@ export default {
       if (event.key === "ArrowUp" && !before) return;
       if (event.key === "ArrowDown" && index === connections.length - 1) return;
       persistOrder(reorderedIds(handle.dataset.grab, before?.id || null), handle.dataset.grab);
+    });
+    root.addEventListener("input", (event) => {
+      if (event.target.matches?.("#connection-form [data-calc]")) syncRateFromReward();
+    });
+    root.addEventListener("change", (event) => {
+      if (event.target.matches?.('#connection-form [name="currency"]')) syncCurrencyLabels();
     });
     root.addEventListener("submit", (event) => {
       if (event.target.id !== "connection-form") return;

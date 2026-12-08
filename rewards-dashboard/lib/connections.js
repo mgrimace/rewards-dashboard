@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS dashboard_connections (
   position INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  deleted_at TEXT
+  deleted_at TEXT,
+  currency TEXT,
+  points_per_unit REAL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS idx_dashboard_connections_order
   ON dashboard_connections (deleted_at, position, id);
@@ -65,6 +67,30 @@ function validateEnabled(value) {
   return value;
 }
 
+// Optional "points value" for a server: a currency and how many points make
+// up one unit of it. Both are user-declared (redemption rates differ by
+// country and reward and change over time), so nothing here is a rate table.
+const CURRENCY_CODES = new Set(Intl.supportedValuesOf("currency"));
+
+function validateCurrency(value) {
+  if (value === null) return null;
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (!CURRENCY_CODES.has(code)) throw invalid("Choose a currency from the list.");
+  return code;
+}
+
+function validatePointsPerUnit(value) {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1e9)
+    throw invalid("Points per unit must be a number greater than zero.");
+  return value;
+}
+
+function validatePointsValue(currency, pointsPerUnit) {
+  if ((currency === null) !== (pointsPerUnit === null))
+    throw invalid("Set both a currency and a points rate, or leave both blank.");
+}
+
 function safeName(redact, name) {
   return redact(name) || redact("Server") || redact("Connection");
 }
@@ -86,6 +112,8 @@ function publicConnection(row) {
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
     hasToken: Boolean(row.api_token),
+    currency: row.currency ?? null,
+    pointsPerUnit: row.points_per_unit ?? null,
   };
 }
 
@@ -94,7 +122,20 @@ class Connections {
   constructor(db, { legacy = null } = {}) {
     this.db = db;
     db.exec(SCHEMA);
+    this.migrate();
     this.initialize(legacy);
+  }
+
+  // CREATE TABLE IF NOT EXISTS leaves an existing table untouched, so databases
+  // from before the points-value columns need them added.
+  migrate() {
+    const columns = new Set(
+      this.db.prepare("PRAGMA table_info(dashboard_connections)").all().map((column) => column.name),
+    );
+    if (!columns.has("currency"))
+      this.db.exec("ALTER TABLE dashboard_connections ADD COLUMN currency TEXT");
+    if (!columns.has("points_per_unit"))
+      this.db.exec("ALTER TABLE dashboard_connections ADD COLUMN points_per_unit REAL");
   }
 
   initialize(legacy) {
@@ -147,11 +188,14 @@ class Connections {
     return row ? { baseUrl: row.api_url, token: row.api_token } : null;
   }
 
-  add({ name, apiUrl, apiToken = "", enabled = true }) {
+  add({ name, apiUrl, apiToken = "", enabled = true, currency = null, pointsPerUnit = null }) {
     const validName = validateName(name);
     const validUrl = validateUrl(apiUrl);
     const validToken = validateToken(apiToken);
     const validEnabled = validateEnabled(enabled);
+    const validCurrency = validateCurrency(currency);
+    const validRate = validatePointsPerUnit(pointsPerUnit);
+    validatePointsValue(validCurrency, validRate);
     const id = randomUUID();
     const now = new Date().toISOString();
     const position = this.db.prepare(
@@ -159,9 +203,9 @@ class Connections {
     ).get().next;
     this.db.prepare(`
       INSERT INTO dashboard_connections
-        (id, name, api_url, api_token, enabled, position, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, validName, validUrl, validToken, Number(validEnabled), position, now, now);
+        (id, name, api_url, api_token, enabled, position, created_at, updated_at, currency, points_per_unit)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, validName, validUrl, validToken, Number(validEnabled), position, now, now, validCurrency, validRate);
     return this.get(id);
   }
 
@@ -172,7 +216,7 @@ class Connections {
       "SELECT * FROM dashboard_connections WHERE id = ? AND deleted_at IS NULL",
     ).get(id);
     if (!current) return null;
-    const allowed = new Set(["name", "apiUrl", "apiToken", "enabled"]);
+    const allowed = new Set(["name", "apiUrl", "apiToken", "enabled", "currency", "pointsPerUnit"]);
     if (Object.keys(patch).some((key) => !allowed.has(key)))
       throw invalid("Unknown connection field.");
     let name = "name" in patch ? validateName(patch.name) : current.name;
@@ -189,11 +233,16 @@ class Connections {
       name = safeName(redactPrevious, name);
     }
     const enabled = "enabled" in patch ? validateEnabled(patch.enabled) : Boolean(current.enabled);
+    const currency = "currency" in patch ? validateCurrency(patch.currency) : current.currency ?? null;
+    const pointsPerUnit = "pointsPerUnit" in patch
+      ? validatePointsPerUnit(patch.pointsPerUnit)
+      : current.points_per_unit ?? null;
+    validatePointsValue(currency, pointsPerUnit);
     this.db.prepare(`
       UPDATE dashboard_connections
-      SET name = ?, api_url = ?, api_token = ?, enabled = ?, updated_at = ?
+      SET name = ?, api_url = ?, api_token = ?, enabled = ?, currency = ?, points_per_unit = ?, updated_at = ?
       WHERE id = ? AND deleted_at IS NULL
-    `).run(name, apiUrl, apiToken, Number(enabled), new Date().toISOString(), id);
+    `).run(name, apiUrl, apiToken, Number(enabled), currency, pointsPerUnit, new Date().toISOString(), id);
     return this.get(id);
   }
 

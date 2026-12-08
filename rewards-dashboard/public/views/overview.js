@@ -2,6 +2,7 @@ import * as U from "../util.js";
 import { accountTotals, combineAccounts, loadServers } from "../serverViews.js";
 // Import BOTH chart builders
 import { buildAccumBarHtml, buildHeatmapHtml, lineChart } from "../charts.js";
+import { createUnitView } from "../pointsValue.js";
 
 let data = null;
 let accountsPayload = null;
@@ -17,12 +18,21 @@ let selected = null;
 const VIEW_STORAGE_KEY = "rewards_dashboard_view_mode";
 let viewMode = localStorage.getItem(VIEW_STORAGE_KEY) || "accum"; // Load stored view or default to 'accum'
 
+// Points <-> estimated value. Only a preference is stored here; the currency
+// and rate live on each server (Connections tab).
+const UNIT_STORAGE_KEY = "rewards_dashboard_points_unit";
+let unitMode = localStorage.getItem(UNIT_STORAGE_KEY) === "value" ? "value" : "pts";
+
+function unitView() {
+  return createUnitView(groups.map((group) => group.server), unitMode, { formatPoints: U.fmtNumber });
+}
+
 const launching = new Set();
 
 const NUMERIC = /^[+\-\u2013]?[\d,.]*$/;
 
-function statCard(id, value, unit, label, iconClass = "stat-icon-check", icon = "\u2713", serverName = null) {
-  const small = NUMERIC.test(String(value).trim()) ? "" : " stat-value-sm";
+function statCard(id, value, unit, label, iconClass = "stat-icon-check", icon = "\u2713", serverName = null, keepLarge = false) {
+  const small = keepLarge || NUMERIC.test(String(value).trim()) ? "" : " stat-value-sm";
   return `
         <div class="stat-card">
             <div class="stat-block-chip${small ? " chip-sm-wrap" : ""}">
@@ -131,7 +141,7 @@ async function runAccount(account) {
 
 function renderStats(root) {
   const accounts = accountsPayload?.accounts || [];
-  const runs = groups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name })))
+  const runs = groups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name, serverId: group.server.id })))
     .sort((a, b) => (Date.parse(b.endTs || b.startTs) || 0) - (Date.parse(a.endTs || a.startTs) || 0));
   const lastRun = runs.find((r) => r.status === "done") || runs[0] || null;
   const accountStatus = (account) => {
@@ -148,6 +158,9 @@ function renderStats(root) {
   const errorCount = accounts.filter((a) => accountStatus(a) === "error").length;
   const anyRunning = groups.some((group) => statusFor(group.server.id)?.botRunning);
   const totals = accountTotals(accounts);
+  const view = unitView();
+  const lastRunFmt = lastRun ? view.formatterFor(lastRun.serverId) : null;
+  const combinedText = view.active ? view.combinedText(accounts) : "";
   const schedules = groups.map((group) => activeSchedule(statusFor(group.server.id)));
   const sched = groups.length === 1 ? schedules[0] : {
     description: `${schedules.filter((s) => s.enabled).length} servers scheduled`,
@@ -157,8 +170,10 @@ function renderStats(root) {
 
   U.$("#statGrid", root).innerHTML = [
     statCard("statAccounts", U.fmtNumber(totals.count), "profiles", "Accounts tracked"),
-    statCard("statCombined", U.fmtNumber(totals.balance), "points", "Combined balance"),
-    statCard("statLastGained", lastRun ? U.fmtSigned(lastRun.totalGained) : "\u2013", "points", lastRun ? "Last run" : "Points earned last run", "stat-icon-check", "\u2713", lastRun?.serverName),
+    view.active
+      ? statCard("statCombined", U.escapeHtml(combinedText), "estimated value", "Combined balance", "stat-icon-check", "\u2713", null, combinedText.length <= 12)
+      : statCard("statCombined", U.fmtNumber(totals.balance), "points", "Combined balance"),
+    statCard("statLastGained", lastRun ? (lastRunFmt ? lastRunFmt.signed(lastRun.totalGained) : U.fmtSigned(lastRun.totalGained)) : "\u2013", lastRunFmt ? "estimated value" : "points", lastRun ? "Last run" : "Points earned last run", "stat-icon-check", "\u2713", lastRun?.serverName, Boolean(lastRunFmt)),
     statCard(
       "statLastRun",
       anyRunning ? "Running now" : lastRun ? U.fmtRelative(lastRun.endTs || lastRun.startTs) : "\u2013",
@@ -214,6 +229,7 @@ function renderAccountRows(root) {
 
   const daysByKey = Object.fromEntries(bucketed.map((b) => [b.key, b.days]));
   const todayKey = U.tzDayKey(new Date());
+  const view = unitView();
   const isMobile = window.matchMedia("(max-width: 768px)").matches;
 
   // While waiting between accounts, mark the account that's up next as
@@ -261,9 +277,12 @@ function renderAccountRows(root) {
       }
       if (sleepSec != null && a.configured) badgeStatus = "sleeping";
 
+      const fmt = view.formatterFor(a.serverId);
       const todayText =
         todayGained != null
-          ? `+${todayGained.toLocaleString()}\u202fpts today`
+          ? fmt
+            ? `${fmt.signed(todayGained)} today`
+            : `+${todayGained.toLocaleString()}\u202fpts today`
           : displayStatus === "running"
             ? "Running\u2026"
             : "No run today";
@@ -276,8 +295,11 @@ function renderAccountRows(root) {
         const trueGain = latest.points - previous.points;
         const selfReported = latest.gained ?? 0;
         const other = trueGain - selfReported;
-        const gainText =
-          other !== 0
+        const gainText = fmt
+          ? U.escapeHtml(other !== 0
+            ? `${fmt.signed(selfReported)}${other >= 0 ? "+" : "-"}${fmt.plain(Math.abs(other))}`
+            : fmt.signed(trueGain))
+          : other !== 0
             ? `${U.fmtSigned(selfReported)}${other >= 0 ? "+" : "-"}${Math.abs(other).toLocaleString()} pts`
             : `${U.fmtSigned(trueGain)} pts`;
         gainHtml = ` \u00b7 <span class="gain-val" title="Change in points since last check-in from all sources">${gainText}</span>`;
@@ -296,8 +318,8 @@ function renderAccountRows(root) {
             <div class="hero-bar-cell">${barCell}</div>
             <div class="hero-acc-card">
                 <div class="hero-acc-pts">
-                    <span class="hero-pts-num">${a.lastPoints != null ? U.fmtNumber(a.lastPoints) : "\u2013"}</span>
-                    <span class="hero-pts-unit">Points</span>
+                    <span class="hero-pts-num"${fmt && a.lastPoints != null ? ` title="${U.escapeAttr(U.fmtNumber(a.lastPoints))} points"` : ""}>${a.lastPoints == null ? "\u2013" : fmt ? U.escapeHtml(fmt.plain(a.lastPoints)) : U.fmtNumber(a.lastPoints)}</span>
+                    <span class="hero-pts-unit">${fmt ? "Est. value" : "Points"}</span>
                 </div>
                 <div class="hero-acc-info">
                     <div class="hero-acc-name">
@@ -472,6 +494,19 @@ function renderRunHeader(root, status) {
   }
 }
 
+// Reflect the effective unit (a saved "value" preference with no configured
+// server still shows points) and label the "$" half with the real symbol.
+function syncUnitToggle() {
+  if (!rootEl) return;
+  const view = unitView();
+  rootEl.querySelectorAll("#ovwUnitToggle .seg-btn").forEach((btn) => {
+    const on = (btn.dataset.unit === "value") === view.active;
+    btn.classList.toggle("seg-btn--active", on);
+    btn.setAttribute("aria-pressed", String(on));
+    if (btn.dataset.unit === "value") btn.textContent = view.toggleLabel();
+  });
+}
+
 export default {
   id: "overview",
   label: "Overview",
@@ -502,9 +537,15 @@ export default {
                     <div>
                         <h2 id="current-run-heading" style="margin:0;">Accounts Overview</h2>
                     </div>
-                    <div class="seg" id="ovwViewToggle">
-                        <button type="button" class="seg-btn ${viewMode === 'accum' ? 'seg-btn--active' : ''}" data-view="accum">Timeline</button>
-                        <button type="button" class="seg-btn ${viewMode === 'heatmap' ? 'seg-btn--active' : ''}" data-view="heatmap">Heatmap</button>
+                    <div class="hero-toggles">
+                        <div class="seg" id="ovwViewToggle">
+                            <button type="button" class="seg-btn ${viewMode === 'accum' ? 'seg-btn--active' : ''}" data-view="accum">Timeline</button>
+                            <button type="button" class="seg-btn ${viewMode === 'heatmap' ? 'seg-btn--active' : ''}" data-view="heatmap">Heatmap</button>
+                        </div>
+                        <div class="seg" id="ovwUnitToggle" role="group" aria-label="Show points or estimated value">
+                            <button type="button" class="seg-btn" data-unit="pts" aria-pressed="true">pts</button>
+                            <button type="button" class="seg-btn" data-unit="value" aria-pressed="false" title="Estimated value of your points">$</button>
+                        </div>
                     </div>
                 </div>
                 <div class="hero-layout" id="overviewHeroRows">
@@ -532,6 +573,24 @@ export default {
             renderAccountRows(rootEl);
         });
     });
+
+    root.querySelectorAll("#ovwUnitToggle .seg-btn").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.unit;
+        if (next === "value" && !unitView().anyConfigured) {
+          context?.toast("Set a currency and points rate on a server (Connections tab) to see estimated values.", "warn");
+          return;
+        }
+        unitMode = next;
+        localStorage.setItem(UNIT_STORAGE_KEY, unitMode);
+        syncUnitToggle();
+        if (data) {
+          renderStats(rootEl);
+          renderAccountRows(rootEl);
+        }
+      }),
+    );
+    syncUnitToggle();
   },
   
   async refresh(ctx) {
@@ -552,6 +611,7 @@ export default {
   redraw(ctx) {
     context = ctx || context;
     if (!mounted || !data) return;
+    syncUnitToggle();
     renderStats(rootEl);
     renderRunHeader(rootEl, context.status);
     renderAccountRows(rootEl);

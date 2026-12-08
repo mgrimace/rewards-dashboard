@@ -11,6 +11,7 @@ A companion dashboard for [microsoft-rewards-script](https://github.com/thenetsk
 ## Features
 - **Local only** - all data is stored locally, your account data is your own.
 - **Account overview** — points per account, run status, and error highlights
+- **Estimated value** — toggle points to an estimated amount (`pts | $`) on the Overview, using a currency and points rate you set per server
 - **Point accumulation bars** — see trends and errors at a glance with daily blocks per account, with weekly dividers; hover for exact date/points/total
 - **Passwordless codes** — displays passwordless two-digit codes with a live 60-second countdown so you never miss them in the logs
 - **History** — parsed events stored in a local SQLite db so data survives restarts, independent of the bot's own in-memory log buffer
@@ -95,7 +96,7 @@ Two features are gated on the _API_ side, and are off by default:
 **Connections** - add, edit, test, enable, disable, reorder and remove servers.
 
 > [!TIP]
-> Drag a connection's handle to reorder it, or focus the handle and use the arrow keys.
+> Each server can optionally store a currency and a user-specified **points to reward** conversion rate. The Overview page's `pts | $` toggle then shows estimated reward value based on each account's number of points. 
 
 > [!TIP]
 > With multiple configured servers, select a server in the control strip for run controls, Schedule, Config and Diagnostics; Overview and Accounts combine enabled servers.
@@ -131,7 +132,7 @@ Above the tabs, a control strip is always visible: **Start**, **Stop**, **Restar
 
 **Separate authentication layers.** Each connection token is sent only from the dashboard to its Control API as a Bearer token. Browser access uses the optional `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` pair instead.
 
-**No dependencies.** Charts are hand-rolled inline SVG (`public/charts.js`) that read their colors from CSS variables, so they follow the theme and work offline. The 14 themes from the original dashboard are untouched.
+**No dependencies.** Charts are hand-rolled inline SVG (`public/charts.js`) that read their colors from CSS variables, so they follow the theme and work offline.
 
 ---
 

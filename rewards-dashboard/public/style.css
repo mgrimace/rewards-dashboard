@@ -1824,6 +1824,13 @@ tbody tr:hover {
   margin: 0;
   font-size: var(--font-md);
 }
+/* View toggle (Timeline/Heatmap) and unit toggle (pts/value) side by side */
+.hero-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-10);
+}
 .hero-panel-subtitle {
   font-size: var(--font-xs);
   color: var(--text-muted);
@@ -2792,6 +2799,18 @@ tbody tr:hover {
 .connection-form .notice {
   margin: 0;
 }
+.points-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.points-value-title {
+  font-weight: 600;
+}
+/* Two columns: currency + rate, then the reward-cost/worth calculator pair */
+.points-value .field-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .input-group {
   display: flex;
   gap: var(--space-6);
@@ -3173,6 +3192,15 @@ tbody tr:hover {
   }
 }
 
+/* The pts/value toggle stays visible on phones (unlike the view toggle above),
+   and .seg-btn has no touch sizing of its own */
+@media (pointer: coarse) {
+  #ovwUnitToggle .seg-btn {
+      min-height: var(--control-lg);
+      padding-inline: var(--space-14);
+    }
+}
+
 /* Ticker activation (mobile only) - shared by any element carrying the
    .ticker class (added via util.js's renderTicker). Static single-line
    ellipsis by default; only promoted to the masked scrolling animation
@@ -3388,6 +3416,12 @@ tbody tr:hover {
   @media (max-width: 374px) {
     .connection-actions {
       padding-left: 0;
+    }
+  }
+  /* Points value fields: one column on phones */
+  @media (max-width: 600px) {
+    .points-value .field-grid {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
