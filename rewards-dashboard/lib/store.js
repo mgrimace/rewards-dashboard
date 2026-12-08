@@ -459,6 +459,16 @@ class Store {
                        exit_code as exitCode, exit_signal as exitSignal, outcome
                 FROM runs WHERE ${filter} ORDER BY COALESCE(start_ts, end_ts) DESC LIMIT ? OFFSET ?
             `),
+      comparableRunDurations: prepare(`
+                SELECT runtime_min as runtimeMin
+                FROM runs WHERE ${filter} AND status = 'done'
+                    AND (outcome IS NULL OR outcome IN ('success', 'completed', 'partial'))
+                    AND total_accounts = ? AND clusters = ?
+                    AND accounts_processed = total_accounts
+                    AND runtime_min > 0 AND start_ts IS NOT NULL AND end_ts IS NOT NULL
+                    AND end_ts <= ?
+                ORDER BY start_ts DESC LIMIT 10
+            `),
       // The single terminal-state writer for a 'running' row. RUN-END passes
       // the bot's own totals; every other path (crash/stop/interrupt/
       // auto-close) derives them from account_history, see _closeRunningRun().
@@ -1495,6 +1505,11 @@ class Store {
 
   snapshotRuns(limit = 30, offset = 0) {
     return this.stmts.recentRuns.all(limit, offset);
+  }
+
+  comparableRunDurations(totalAccounts, clusters, before) {
+    return this.stmts.comparableRunDurations.all(totalAccounts, clusters, before)
+      .map((row) => row.runtimeMin * 60);
   }
 
   allAccountHistories({ since = null } = {}) {
