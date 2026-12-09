@@ -129,9 +129,14 @@ async function runAccount(account) {
   }
 }
 
+function visibleGroups() {
+  const selectedId = context?.selectedServer?.() || "";
+  return selectedId ? groups.filter((group) => group.server.id === selectedId) : groups;
+}
+
 function renderStats(root) {
   const selectedId = context?.selectedServer?.() || "";
-  const statGroups = selectedId ? groups.filter((group) => group.server.id === selectedId) : groups;
+  const statGroups = visibleGroups();
   const accounts = (accountsPayload?.accounts || []).filter((a) => !selectedId || a.serverId === selectedId);
   const runs = statGroups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name })))
     .sort((a, b) => (Date.parse(b.endTs || b.startTs) || 0) - (Date.parse(a.endTs || a.startTs) || 0));
@@ -191,7 +196,9 @@ function renderStats(root) {
 
 function renderAccountRows(root) {
   const container = U.$("#overviewHeroRows", root);
-  const accounts = accountsPayload?.accounts || [];
+  const selectedId = context?.selectedServer?.() || "";
+  const shownGroups = visibleGroups();
+  const accounts = (accountsPayload?.accounts || []).filter((a) => !selectedId || a.serverId === selectedId);
   const histories = accountsPayload?.histories || {};
 
   const errEl = U.$("#ovwAccountsError", root);
@@ -200,7 +207,7 @@ function renderAccountRows(root) {
     if (accountsPayload?.apiError) errEl.textContent = accountsPayload.apiError;
   }
 
-  if (!groups.length) {
+  if (!shownGroups.length) {
     container.innerHTML = '<p class="empty-note" style="padding:1.25rem">No accounts configured or observed yet.</p>';
     return;
   }
@@ -224,7 +231,7 @@ function renderAccountRows(root) {
   // reads that identity straight off pendingDelay rather than inferring it
   // from run.accounts (which only ever contains accounts that have already
   // started).
-  const rowsByServer = new Map(groups.map((group) => [group.server.id, []]));
+  const rowsByServer = new Map(shownGroups.map((group) => [group.server.id, []]));
   accounts.forEach((a) => {
       const status = statusFor(a.serverId);
       const { usable, running } = controlState(a.serverId);
@@ -333,7 +340,7 @@ function renderAccountRows(root) {
         </div>`);
     });
 
-  container.innerHTML = groups.map((group) => {
+  container.innerHTML = shownGroups.map((group) => {
     const current = statusFor(group.server.id);
     const run = current?.bot?.run;
     const label = current?.botRunning ? "Running" : current?.reachable ? (current.botOutcome || "Idle") : "Unavailable";
@@ -408,7 +415,7 @@ function renderRunHeader(root, status) {
 
   if (!bar) return;
 
-  progressBox.hidden = groups.length !== 1;
+  progressBox.hidden = visibleGroups().length !== 1;
 
   const sleepSec = U.sleepRemainingSec(status);
   progressBox.classList.toggle("sleeping", sleepSec != null);
