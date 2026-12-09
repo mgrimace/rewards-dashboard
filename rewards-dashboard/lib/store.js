@@ -459,6 +459,7 @@ class Store {
                        exit_code as exitCode, exit_signal as exitSignal, outcome
                 FROM runs WHERE ${filter} ORDER BY COALESCE(start_ts, end_ts) DESC LIMIT ? OFFSET ?
             `),
+      // Compare clock times circularly so a slot spanning midnight stays together.
       comparableRunDurations: prepare(`
                 SELECT runtime_min as runtimeMin
                 FROM runs WHERE ${filter} AND status = 'done'
@@ -467,6 +468,8 @@ class Store {
                     AND accounts_processed = total_accounts
                     AND runtime_min > 0 AND start_ts IS NOT NULL AND end_ts IS NOT NULL
                     AND end_ts <= ?
+                    AND ABS(((CAST(strftime('%s', start_ts) AS INTEGER) -
+                        CAST(strftime('%s', ?) AS INTEGER)) % 86400 + 129600) % 86400 - 43200) <= 7200
                 ORDER BY start_ts DESC LIMIT 10
             `),
       // The single terminal-state writer for a 'running' row. RUN-END passes
@@ -1508,7 +1511,7 @@ class Store {
   }
 
   comparableRunDurations(totalAccounts, clusters, before) {
-    return this.stmts.comparableRunDurations.all(totalAccounts, clusters, before)
+    return this.stmts.comparableRunDurations.all(totalAccounts, clusters, before, before)
       .map((row) => row.runtimeMin * 60);
   }
 
