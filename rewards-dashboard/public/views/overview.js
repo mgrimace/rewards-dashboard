@@ -111,6 +111,14 @@ function statusFor(serverId) {
   return context?.statusFor(serverId) || groups.find((g) => g.server.id === serverId)?.summary?.status;
 }
 
+function serverStatusLabel(status) {
+  const run = status?.bot?.run;
+  const label = status?.botRunning ? "Running" : status?.reachable ? (status.botOutcome || "Idle") : "Unavailable";
+  const progress = run?.accountsTotal ? ` · ${run.accountsSeen || 0}/${run.accountsTotal} accounts` : "";
+  const estimate = U.runEstimateLabel(status);
+  return `· ${label}${progress}${estimate ? ` · ${estimate}` : ""}`;
+}
+
 function controlState(serverId) {
   const status = statusFor(serverId);
   const usable = Boolean(status?.reachable && status?.authOk !== false);
@@ -355,11 +363,8 @@ function renderAccountRows(root) {
 
   container.innerHTML = groups.map((group) => {
     const current = statusFor(group.server.id);
-    const run = current?.bot?.run;
-    const label = current?.botRunning ? "Running" : current?.reachable ? (current.botOutcome || "Idle") : "Unavailable";
-    const progress = run?.accountsTotal ? ` · ${run.accountsSeen || 0}/${run.accountsTotal} accounts` : "";
     const rows = rowsByServer.get(group.server.id);
-    return `<h3 class="server-group-heading multi-server-only">${U.escapeHtml(group.server.name)} <span class="server-group-status">· ${U.escapeHtml(label + progress)}</span></h3>${rows.length ? rows.join("") : '<p class="empty-note" style="padding:1.25rem">No accounts configured or observed yet.</p>'}`;
+    return `<h3 class="server-group-heading multi-server-only">${U.escapeHtml(group.server.name)} <span class="server-group-status" data-status-server="${U.escapeAttr(group.server.id)}">${U.escapeHtml(serverStatusLabel(current))}</span></h3>${rows.length ? rows.join("") : '<p class="empty-note" style="padding:1.25rem">No accounts configured or observed yet.</p>'}`;
   }).join("");
 
   // The timeline view is a rolling recent-history strip, so scrolling it to
@@ -479,6 +484,7 @@ function renderRunHeader(root, status) {
       run?.clusters != null ? `${run.clusters} cluster${run.clusters === 1 ? "" : "s"}` : null,
       run?.collected != null ? `${U.fmtSigned(run.collected)} points` : null,
       pendingDelayLabel(status?.pendingDelay),
+      U.runEstimateLabel(status),
     ]
       .filter(Boolean)
       .join(" \u00b7 "),
@@ -621,6 +627,9 @@ export default {
     context = ctx || context;
     if (!mounted || !data) return;
     renderRunHeader(rootEl, context.status);
+    rootEl.querySelectorAll("[data-status-server]").forEach((node) => {
+      node.textContent = serverStatusLabel(statusFor(node.dataset.statusServer));
+    });
   },
 
   onState(status, ctx) {

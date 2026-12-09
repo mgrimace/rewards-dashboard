@@ -103,6 +103,8 @@ Two features are gated on the _API_ side, and are off by default:
 
 **Overview** - stat cards (accounts, combined balance, last run, accounts in error, next scheduled run), run progress and per-account rows.
 
+While a rewards run is active, Overview and the selected server's control strip show an approximate time remaining when at least three comparable completed runs are available. The estimate uses up to ten recent runs on that server with the same account and cluster counts, starting within two hours of the current run's time of day, including their delays and parallel execution. This groups approximately scheduled times, not verified schedule occurrences, so manual runs may be included. If there are too few matching runs, the estimate is unavailable rather than mixing other time slots. It updates as the run progresses; changed accounts, settings, random delays, and login prompts can make it inaccurate. If all comparable runs have already finished by this point, it says the run is taking longer than usual instead. Pre-run sleep is shown separately.
+
 **Accounts** - every configured account, joined with what the logs actually observed: current balance, daily accumulation bars, today's gain, success/error state, current streak, streak protection status and remaining protection days, and a details drawer (slot, geo, language, TOTP, recovery email, proxy, lifetime collected). Accounts live in the bot's `.env`, so this tab reports on them rather than editing them.
 
 > [!TIP]

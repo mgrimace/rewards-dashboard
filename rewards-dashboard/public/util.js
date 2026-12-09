@@ -128,6 +128,29 @@ export function sleepRemainingSec(status) {
   return Number.isFinite(remaining) && remaining > 0 ? remaining : null;
 }
 
+// Estimate the remaining wall time from comparable runs that lasted at least
+// as long as this one; their durations already include concurrent work and delays.
+export function runEstimateLabel(status, now = Date.now()) {
+  if (!status?.reachable || status.authOk === false || !status.botRunning) return null;
+  const estimate = status.runEstimate;
+  const started = Date.parse(estimate?.startedAt);
+  const durations = Array.isArray(estimate?.durations)
+    ? estimate.durations.filter((n) => Number.isFinite(n) && n > 0)
+    : [];
+  if (!Number.isFinite(started) || started > now || durations.length < 3) return "ETA unavailable";
+  const elapsed = (now - started) / 1000;
+  const remaining = durations.filter((n) => n > elapsed).sort((a, b) => a - b);
+  if (!remaining.length) return "Taking longer than usual";
+  const mid = Math.floor(remaining.length / 2);
+  const median = remaining.length % 2 ? remaining[mid] : (remaining[mid - 1] + remaining[mid]) / 2;
+  const delay = status.pendingDelay;
+  const delayRemaining = delay && Number.isFinite(delay.seconds) && Number.isFinite(Date.parse(delay.sinceTs))
+    ? Math.max(0, delay.seconds - (now - Date.parse(delay.sinceTs)) / 1000)
+    : 0;
+  const minutes = Math.max(1, Math.ceil(Math.max(median - elapsed, delayRemaining) / 60));
+  return `Est. ~${fmtDuration(minutes * 60)} left`;
+}
+
 // day bucket
 
 let timeZone = null;

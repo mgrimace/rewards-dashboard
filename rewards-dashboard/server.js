@@ -203,6 +203,19 @@ let pollTimer = null;
 
 function currentState() {
   const botOutcome = completedBotOutcome(backend.bot);
+  const botRunning = Boolean(
+    backend.bot && backend.bot.state !== "idle" && botOutcome === null,
+  );
+  const run = backend.bot?.run;
+  const startedAt = backend.bot?.startedAt;
+  const canEstimate = backend.reachable && backend.authOk !== false && botRunning &&
+    (!run?.operation || run.operation === "rewards") &&
+    Number.isInteger(run?.accountsTotal) && run.accountsTotal > 0 &&
+    Number.isInteger(run?.clusters) && run.clusters > 0 &&
+    typeof startedAt === "string" && Number.isFinite(Date.parse(startedAt));
+  const durations = canEstimate
+    ? store.comparableRunDurations(run.accountsTotal, run.clusters, startedAt)
+    : [];
   return {
     reachable: backend.reachable,
     serverId: server.id,
@@ -220,11 +233,8 @@ function currentState() {
     bot: backend.bot,
     botState: backend.bot ? backend.bot.state : "unknown",
     botOutcome,
-    botRunning: Boolean(
-      backend.bot &&
-      backend.bot.state !== "idle" &&
-      botOutcome === null,
-    ),
+    botRunning,
+    runEstimate: durations.length >= 3 ? { startedAt, durations } : null,
     schedule: backend.schedule,
     remoteSchedule: describeRemoteSchedule(backend.remoteSchedule),
     remoteScheduleSupported: backend.remoteScheduleSupported === true,
