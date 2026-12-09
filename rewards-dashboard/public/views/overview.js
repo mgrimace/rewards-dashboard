@@ -130,8 +130,10 @@ async function runAccount(account) {
 }
 
 function renderStats(root) {
-  const accounts = accountsPayload?.accounts || [];
-  const runs = groups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name })))
+  const selectedId = context?.selectedServer?.() || "";
+  const statGroups = selectedId ? groups.filter((group) => group.server.id === selectedId) : groups;
+  const accounts = (accountsPayload?.accounts || []).filter((a) => !selectedId || a.serverId === selectedId);
+  const runs = statGroups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name })))
     .sort((a, b) => (Date.parse(b.endTs || b.startTs) || 0) - (Date.parse(a.endTs || a.startTs) || 0));
   const lastRun = runs.find((r) => r.status === "done") || runs[0] || null;
   const accountStatus = (account) => {
@@ -146,10 +148,10 @@ function renderStats(root) {
   };
 
   const errorCount = accounts.filter((a) => accountStatus(a) === "error").length;
-  const anyRunning = groups.some((group) => statusFor(group.server.id)?.botRunning);
+  const anyRunning = statGroups.some((group) => statusFor(group.server.id)?.botRunning);
   const totals = accountTotals(accounts);
-  const schedules = groups.map((group) => activeSchedule(statusFor(group.server.id)));
-  const sched = groups.length === 1 ? schedules[0] : {
+  const schedules = statGroups.map((group) => activeSchedule(statusFor(group.server.id)));
+  const sched = statGroups.length === 1 ? schedules[0] : {
     description: `${schedules.filter((s) => s.enabled).length} servers scheduled`,
     timezone: context?.status?.timezone || "UTC",
     enabled: schedules.some((s) => s.enabled),
@@ -158,7 +160,7 @@ function renderStats(root) {
   U.$("#statGrid", root).innerHTML = [
     statCard("statAccounts", U.fmtNumber(totals.count), "profiles", "Accounts tracked"),
     statCard("statCombined", U.fmtNumber(totals.balance), "points", "Combined balance"),
-    statCard("statLastGained", lastRun ? U.fmtSigned(lastRun.totalGained) : "\u2013", "points", lastRun ? "Last run" : "Points earned last run", "stat-icon-check", "\u2713", lastRun?.serverName),
+    statCard("statLastGained", lastRun ? U.fmtSigned(lastRun.totalGained) : "\u2013", "points", lastRun ? "Last run" : "Points earned last run", "stat-icon-check", "\u2713", selectedId ? null : lastRun?.serverName),
     statCard(
       "statLastRun",
       anyRunning ? "Running now" : lastRun ? U.fmtRelative(lastRun.endTs || lastRun.startTs) : "\u2013",
@@ -166,7 +168,7 @@ function renderStats(root) {
       "Last run",
       anyRunning ? "stat-icon-running" : "stat-icon-check",
       anyRunning ? "\u25CF" : "\u2713",
-      lastRun && !anyRunning ? lastRun.serverName : null,
+      lastRun && !anyRunning && !selectedId ? lastRun.serverName : null,
     ),
     statCard(
       "statErrors",
