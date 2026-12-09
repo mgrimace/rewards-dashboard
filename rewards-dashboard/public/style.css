@@ -117,6 +117,7 @@
   --block-lg: 340px;
   --toast-width: 380px;
   --field-grow-basis: 180px;
+  --field-num-min: 8rem;  /* narrowest a numeric form field gets before a 4-decimal value clips */
   --action-min-width: 5rem;
 
   /* Component dimensions */
@@ -2815,9 +2816,13 @@ tbody tr:hover {
 .points-value-title {
   font-weight: 600;
 }
-/* Worth and rate are short numbers, so they get half the width of the others. */
+/* Worth and rate are short numbers, so they get half the width of the others,
+   but never less than --field-num-min or the value clips at tablet widths.
+   minmax(0, ...) stops a <select> in Safari/Firefox sizing to its longest option. */
 .points-value .field-grid {
-  grid-template-columns: 2fr 2fr 1fr 1fr auto;
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 2fr)
+    minmax(var(--field-num-min), 1fr) minmax(var(--field-num-min), 1fr) auto;
   align-items: end;
 }
 .input-group {
