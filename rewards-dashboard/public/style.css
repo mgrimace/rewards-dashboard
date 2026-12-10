@@ -117,6 +117,7 @@
   --block-lg: 340px;
   --toast-width: 380px;
   --field-grow-basis: 180px;
+  --field-num-min: 8rem;  /* narrowest a numeric form field gets before a 4-decimal value clips */
   --action-min-width: 5rem;
 
   /* Component dimensions */
@@ -1041,6 +1042,14 @@ main {
   background: var(--negative-bg);
 }
 
+.btn-warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.btn-warn:hover:not(:disabled) {
+  background: var(--amber-bg);
+}
+
 .btn-icon {
   width: var(--control-md);
   padding: 0;
@@ -1823,6 +1832,13 @@ tbody tr:hover {
 .hero-panel-header h2 {
   margin: 0;
   font-size: var(--font-md);
+}
+/* View toggle (Timeline/Heatmap) and unit toggle (pts/value) side by side */
+.hero-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-10);
 }
 .hero-panel-subtitle {
   font-size: var(--font-xs);
@@ -2792,6 +2808,23 @@ tbody tr:hover {
 .connection-form .notice {
   margin: 0;
 }
+.points-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.points-value-title {
+  font-weight: 600;
+}
+/* Worth and rate are short numbers, so they get half the width of the others,
+   but never less than --field-num-min or the value clips at tablet widths.
+   minmax(0, ...) stops a <select> in Safari/Firefox sizing to its longest option. */
+.points-value .field-grid {
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 2fr)
+    minmax(var(--field-num-min), 1fr) minmax(var(--field-num-min), 1fr) auto;
+  align-items: end;
+}
 .input-group {
   display: flex;
   gap: var(--space-6);
@@ -3173,6 +3206,15 @@ tbody tr:hover {
   }
 }
 
+/* The pts/value toggle stays visible on phones (unlike the view toggle above),
+   and .seg-btn has no touch sizing of its own */
+@media (pointer: coarse) {
+  #ovwUnitToggle .seg-btn {
+      min-height: var(--control-lg);
+      padding-inline: var(--space-14);
+    }
+}
+
 /* Ticker activation (mobile only) - shared by any element carrying the
    .ticker class (added via util.js's renderTicker). Static single-line
    ellipsis by default; only promoted to the masked scrolling animation
@@ -3389,6 +3431,10 @@ tbody tr:hover {
     .connection-actions {
       padding-left: 0;
     }
+  }
+  /* Points value fields stack on mobile. */
+  .points-value .field-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Activity summary chips: icons and counts only. The words stay for screen

@@ -11,9 +11,11 @@ A companion dashboard for [microsoft-rewards-script](https://github.com/thenetsk
 ## Features
 - **Local only** - all data is stored locally, your account data is your own.
 - **Account overview** — points per account, run status, and error highlights
+- **Estimated value** — toggle points to an estimated amount (`pts | $`) on the Overview, using a currency and points rate you set per server
 - **Point accumulation bars** — see trends and errors at a glance with daily blocks per account, with weekly dividers; hover for exact date/points/total
 - **Passwordless codes** — displays passwordless two-digit codes with a live 60-second countdown so you never miss them in the logs
 - **History** — parsed events stored in a local SQLite db so data survives restarts, independent of the bot's own in-memory log buffer
+- **Multi-server Support** - Add and configure multiple backend script servers
 - **Theme support** — Includes themes: Nord, Dracula, Catppuccin, Gruvbox, Tokyo Night, and more!
 - **Responsive** - Features a simplified mobile view
 
@@ -60,14 +62,11 @@ cp env.example .env       # initial CONTROL_API_URL + CONTROL_API_TOKEN
 npm start                 # http://localhost:8890
 ```
 
-> [!TIP]
+> [!NOTE]
 > The initial `.env` connection is imported once as **Default Server**; manage later changes in **Connections**.
 
 > [!WARNING]
 > Stop the old dashboard before upgrading. A `dashboard-before-multiserver-*.sqlite` backup is saved in the data directory before migration; custom schemas may require manual migration.
-
-> [!TIP]
-> The Connections page can also generate an export of a single server to `dashboard-single-server-*.sqlite`. To roll back, stop the dashboard, move the current database and its `-wal`/`-shm` files aside, rename the backup or export to `dashboard.sqlite`, and configure that server in `.env`. Automatic-run schedules are preserved. Backups and exports can contain sensitive historical data.
 
 ## Authentication
 Dashboard login protection is configured separately with `DASHBOARD_USERNAME`
@@ -95,12 +94,18 @@ Two features are gated on the _API_ side, and are off by default:
 **Connections** - add, edit, test, enable, disable, reorder and remove servers.
 
 > [!TIP]
-> Drag a connection's handle to reorder it, or focus the handle and use the arrow keys.
+> Each server can optionally store a currency and a **points to reward** conversion rate. Enter a reward's points cost and its currency value to calculate the rate, or enter the points-per-unit rate directly. The Overview page's `pts | $` toggle then shows estimated reward value based on each account's number of points. 
 
 > [!TIP]
-> With multiple configured servers, select a server in the control strip for run controls, Schedule, Config and Diagnostics; Overview and Accounts combine enabled servers.
+> With multiple configured servers, select a server in the control strip for run controls, Schedule, Config and Diagnostics. Overview follows that selection, or combines enabled servers when **All servers** is selected. Accounts combines enabled servers.
+
+> [!NOTE]
+> The Connections page can also generate an export a backup of a single server to `dashboard-single-server-*.sqlite`. To roll back, stop the dashboard, move the current database and its `-wal`/`-shm` files aside, rename the backup or export to `dashboard.sqlite`, and configure that server in `.env`. Automatic-run schedules are preserved. Backups and exports can contain sensitive historical data.
 
 **Overview** - stat cards (accounts, combined balance, last run, accounts in error, next scheduled run), run progress and per-account rows.
+
+> [!TIP] 
+> While a rewards run is active, Overview and the selected server's control strip show an approximate time remaining when at least three comparable completed runs are available. With multiple servers configured, Overview shows each server's progress, delays and estimate separately. The estimated time left updates as the run progresses; changed accounts, settings, random delays, and login prompts can make it inaccurate. If all comparable runs have already finished by this point, it says the run is taking longer than usual instead. 
 
 **Accounts** - every configured account, joined with what the logs actually observed: current balance, daily accumulation bars, today's gain, success/error state, current streak, streak protection status and remaining protection days, and a details drawer (slot, geo, language, TOTP, recovery email, proxy, lifetime collected). Accounts live in the bot's `.env`, so this tab reports on them rather than editing them.
 
@@ -113,9 +118,15 @@ Two features are gated on the _API_ side, and are off by default:
 
 **Schedule** - the dashboard's own cron. Presets, a live-validated cron field with a plain-English description, account exclusions, missed-run recovery, "skip if already running", next/last run times and the last result. It's stored in the dashboard's database and fires a run by pressing Start on the API for you.
 
+> [!TIP]
+> When deployed with Docker, select`Bot container (Docker cron)` option, which allows you to edit the saved cron environmental variables in the backend script. Set `API_ALLOW_SCHEDULE_WRITE=true` in the script to enable.
+
 **Config** - the bot's `config.json`. Quick toggles for the common booleans, plus a raw JSON editor. Saving sends a **PATCH of only the fields you changed**, never a full document - so the redacted webhook secrets in your view can't be written over the real ones. If you do edit a redacted field, the save is refused with an explanation. Validation errors from the bot's own validator come back inline.
 
 **Diagnostics** - the bot's error captures. Error text, screenshot, and the HTML dump, streamed through the dashboard.
+
+> [!TIP]
+> If you experience login issues, you can clear an account's sessions data from the Diagnostics page.
 
 Above the tabs, a control strip is always visible: **Start**, **Stop**, **Restart**, and behind the ⋮ menu, **Force stop** and **Shut down API**. Login approval codes appear at the top of the page the moment they show up in the logs, with a countdown.
 
@@ -131,7 +142,7 @@ Above the tabs, a control strip is always visible: **Start**, **Stop**, **Restar
 
 **Separate authentication layers.** Each connection token is sent only from the dashboard to its Control API as a Bearer token. Browser access uses the optional `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` pair instead.
 
-**No dependencies.** Charts are hand-rolled inline SVG (`public/charts.js`) that read their colors from CSS variables, so they follow the theme and work offline. The 14 themes from the original dashboard are untouched.
+**No dependencies.** Charts are hand-rolled inline SVG (`public/charts.js`) that read their colors from CSS variables, so they follow the theme and work offline.
 
 ---
 
@@ -153,6 +164,9 @@ Above the tabs, a control strip is always visible: **Start**, **Stop**, **Restar
 ---
 
 ## Troubleshooting
+
+> [!TIP]
+> You can show/hide email accounts (e.g., for screenshots) by selecting the Show/Hide Email Addresses toggle on the bottom right page footer.
 
 **"Control API unreachable"** - the dashboard can't open a TCP connection. Check the URL in Connections. In Docker, `localhost` means the dashboard's own container: use the API's service name, or `host.docker.internal` with `extra_hosts`.
 

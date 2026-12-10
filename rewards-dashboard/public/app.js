@@ -399,6 +399,8 @@ function renderControlStrip() {
     if (run?.accountsTotal)
       bits.push(`${run.accountsSeen || 0}/${run.accountsTotal} accounts`);
     if (run?.collected != null) bits.push(`${U.fmtSigned(run.collected)} pts`);
+    const estimate = U.runEstimateLabel(s);
+    if (estimate) bits.push(estimate);
   } else if (outcome) {
     const processed = run?.accountsSeen || run?.totals?.accountsProcessed || run?.accountsTotal;
     if (processed) bits.push(`${processed} accounts processed`);
@@ -627,6 +629,7 @@ setInterval(() => {
 // only changes with the clock, not with SSE pushes, so repaint it on a timer.
 setInterval(() => {
   if (state.status?.botRunning) renderControlStrip();
+  currentView()?.onTick?.(ctx);
 }, 15000);
 window.addEventListener("focus", () => refreshActive(true));
 window.addEventListener(
