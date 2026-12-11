@@ -96,6 +96,7 @@ const ctx = {
     return state.status;
   },
   statusFor: (id) => state.statuses.get(id),
+  selectedServer,
   refresh: () => refreshActive(true),
 };
 
@@ -566,7 +567,7 @@ function renderServerSelect(list) {
 }
 
 function renderServerTarget() {
-  const options = '<option value="">Select a server</option>' +
+  const options = '<option value="">All servers</option>' +
     state.servers.map((item) => `<option value="${U.escapeAttr(item.id)}">${U.escapeHtml(item.name)}</option>`).join("");
   els.serverSelect.innerHTML = options;
   els.serverSelect.value = selectedServer();
@@ -603,7 +604,7 @@ async function init() {
     const list = (await api.connections()).connections || [];
     const enabled = list.filter((item) => item.enabled);
     if (!enabled.some((item) => item.id === selectedServer())) selectServer("");
-    if (!selectedServer() && enabled.length === 1) selectServer(enabled[0].id);
+    if (!selectedServer() && list.length === 1 && enabled.length === 1) selectServer(enabled[0].id);
     renderServerSelect(list);
   } catch (error) {
     renderServerSelect([]);

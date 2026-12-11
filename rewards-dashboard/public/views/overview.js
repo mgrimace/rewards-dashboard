@@ -24,7 +24,7 @@ const UNIT_STORAGE_KEY = "rewards_dashboard_points_unit";
 let unitMode = localStorage.getItem(UNIT_STORAGE_KEY) === "value" ? "value" : "pts";
 
 function unitView() {
-  return createUnitView(groups.map((group) => group.server), unitMode, { formatPoints: U.fmtNumber });
+  return createUnitView(visibleGroups().map((group) => group.server), unitMode, { formatPoints: U.fmtNumber });
 }
 
 const launching = new Set();
@@ -113,10 +113,14 @@ function statusFor(serverId) {
 
 function serverStatusLabel(status) {
   const run = status?.bot?.run;
-  const label = status?.botRunning ? "Running" : status?.reachable ? (status.botOutcome || "Idle") : "Unavailable";
-  const progress = run?.accountsTotal ? ` · ${run.accountsSeen || 0}/${run.accountsTotal} accounts` : "";
+  const sleepSec = status?.reachable && status?.authOk !== false ? U.sleepRemainingSec(status) : null;
+  const label = sleepSec != null ? "Sleeping" : status?.botRunning ? "Running" : status?.reachable ? (status.botOutcome || "Idle") : "Unavailable";
+  const progress = sleepSec == null && run?.accountsTotal ? ` · ${run.accountsSeen || 0}/${run.accountsTotal} accounts` : "";
+  const delay = sleepSec != null
+    ? `starts in ${U.fmtDuration(sleepSec)}`
+    : status?.botRunning ? pendingDelayLabel(status.pendingDelay) : null;
   const estimate = U.runEstimateLabel(status);
-  return `· ${label}${progress}${estimate ? ` · ${estimate}` : ""}`;
+  return `· ${label}${progress}${delay ? ` · ${delay}` : ""}${estimate ? ` · ${estimate}` : ""}`;
 }
 
 function controlState(serverId) {
@@ -147,9 +151,16 @@ async function runAccount(account) {
   }
 }
 
+function visibleGroups() {
+  const selectedId = context?.selectedServer?.() || "";
+  return selectedId ? groups.filter((group) => group.server.id === selectedId) : groups;
+}
+
 function renderStats(root) {
-  const accounts = accountsPayload?.accounts || [];
-  const runs = groups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name, serverId: group.server.id })))
+  const selectedId = context?.selectedServer?.() || "";
+  const statGroups = visibleGroups();
+  const accounts = (accountsPayload?.accounts || []).filter((a) => !selectedId || a.serverId === selectedId);
+  const runs = statGroups.flatMap((group) => (group.summary?.runs || []).map((run) => ({ ...run, serverName: group.server.name, serverId: group.server.id })))
     .sort((a, b) => (Date.parse(b.endTs || b.startTs) || 0) - (Date.parse(a.endTs || a.startTs) || 0));
   const lastRun = runs.find((r) => r.status === "done") || runs[0] || null;
   const accountStatus = (account) => {
@@ -164,13 +175,13 @@ function renderStats(root) {
   };
 
   const errorCount = accounts.filter((a) => accountStatus(a) === "error").length;
-  const anyRunning = groups.some((group) => statusFor(group.server.id)?.botRunning);
+  const anyRunning = statGroups.some((group) => statusFor(group.server.id)?.botRunning);
   const totals = accountTotals(accounts);
   const view = unitView();
   const lastRunFmt = lastRun ? view.formatterFor(lastRun.serverId) : null;
   const combinedText = view.active ? view.combinedText(accounts) : "";
-  const schedules = groups.map((group) => activeSchedule(statusFor(group.server.id)));
-  const sched = groups.length === 1 ? schedules[0] : {
+  const schedules = statGroups.map((group) => activeSchedule(statusFor(group.server.id)));
+  const sched = statGroups.length === 1 ? schedules[0] : {
     description: `${schedules.filter((s) => s.enabled).length} servers scheduled`,
     timezone: context?.status?.timezone || "UTC",
     enabled: schedules.some((s) => s.enabled),
@@ -178,10 +189,10 @@ function renderStats(root) {
 
   U.$("#statGrid", root).innerHTML = [
     statCard("statAccounts", U.fmtNumber(totals.count), "profiles", "Accounts tracked"),
-    view.active
+    view.active && accounts.length
       ? statCard("statCombined", U.escapeHtml(combinedText), "estimated value", "Combined balance", "stat-icon-check", "\u2713", null, combinedText.length <= 12)
       : statCard("statCombined", U.fmtNumber(totals.balance), "points", "Combined balance"),
-    statCard("statLastGained", lastRun ? (lastRunFmt ? lastRunFmt.signed(lastRun.totalGained) : U.fmtSigned(lastRun.totalGained)) : "\u2013", lastRunFmt ? "estimated value" : "points", lastRun ? "Last run" : "Points earned last run", "stat-icon-check", "\u2713", lastRun?.serverName, Boolean(lastRunFmt)),
+    statCard("statLastGained", lastRun ? (lastRunFmt ? lastRunFmt.signed(lastRun.totalGained) : U.fmtSigned(lastRun.totalGained)) : "\u2013", lastRunFmt ? "estimated value" : "points", lastRun ? "Last run" : "Points earned last run", "stat-icon-check", "\u2713", selectedId ? null : lastRun?.serverName, Boolean(lastRunFmt)),
     statCard(
       "statLastRun",
       anyRunning ? "Running now" : lastRun ? U.fmtRelative(lastRun.endTs || lastRun.startTs) : "\u2013",
@@ -189,7 +200,7 @@ function renderStats(root) {
       "Last run",
       anyRunning ? "stat-icon-running" : "stat-icon-check",
       anyRunning ? "\u25CF" : "\u2713",
-      lastRun && !anyRunning ? lastRun.serverName : null,
+      lastRun && !anyRunning && !selectedId ? lastRun.serverName : null,
     ),
     statCard(
       "statErrors",
@@ -212,7 +223,9 @@ function renderStats(root) {
 
 function renderAccountRows(root) {
   const container = U.$("#overviewHeroRows", root);
-  const accounts = accountsPayload?.accounts || [];
+  const selectedId = context?.selectedServer?.() || "";
+  const shownGroups = visibleGroups();
+  const accounts = (accountsPayload?.accounts || []).filter((a) => !selectedId || a.serverId === selectedId);
   const histories = accountsPayload?.histories || {};
 
   const errEl = U.$("#ovwAccountsError", root);
@@ -221,7 +234,7 @@ function renderAccountRows(root) {
     if (accountsPayload?.apiError) errEl.textContent = accountsPayload.apiError;
   }
 
-  if (!groups.length) {
+  if (!shownGroups.length) {
     container.innerHTML = '<p class="empty-note" style="padding:1.25rem">No accounts configured or observed yet.</p>';
     return;
   }
@@ -246,7 +259,7 @@ function renderAccountRows(root) {
   // reads that identity straight off pendingDelay rather than inferring it
   // from run.accounts (which only ever contains accounts that have already
   // started).
-  const rowsByServer = new Map(groups.map((group) => [group.server.id, []]));
+  const rowsByServer = new Map(shownGroups.map((group) => [group.server.id, []]));
   accounts.forEach((a) => {
       const status = statusFor(a.serverId);
       const { usable, running } = controlState(a.serverId);
@@ -361,7 +374,7 @@ function renderAccountRows(root) {
         </div>`);
     });
 
-  container.innerHTML = groups.map((group) => {
+  container.innerHTML = shownGroups.map((group) => {
     const current = statusFor(group.server.id);
     const rows = rowsByServer.get(group.server.id);
     return `<h3 class="server-group-heading multi-server-only">${U.escapeHtml(group.server.name)} <span class="server-group-status" data-status-server="${U.escapeAttr(group.server.id)}">${U.escapeHtml(serverStatusLabel(current))}</span></h3>${rows.length ? rows.join("") : '<p class="empty-note" style="padding:1.25rem">No accounts configured or observed yet.</p>'}`;
@@ -421,6 +434,8 @@ function renderTrend() {
 }
 
 function renderRunHeader(root, status) {
+  const shownGroups = visibleGroups();
+  if (shownGroups.length === 1) status = statusFor(shownGroups[0].server.id) || status;
   const bot = status?.bot;
   const run = bot?.run;
   const active = Boolean(status?.botRunning);
@@ -433,7 +448,7 @@ function renderRunHeader(root, status) {
 
   if (!bar) return;
 
-  progressBox.hidden = groups.length !== 1;
+  progressBox.hidden = shownGroups.length !== 1;
 
   const sleepSec = U.sleepRemainingSec(status);
   progressBox.classList.toggle("sleeping", sleepSec != null);

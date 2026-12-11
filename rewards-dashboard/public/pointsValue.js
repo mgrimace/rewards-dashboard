@@ -130,7 +130,7 @@ export function createUnitView(servers, mode, { locale, formatPoints = (n) => Nu
       }
       const parts = [...byCurrency].map(([currency, value]) =>
         new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: display }).format(value));
-      if (unconfigured && unconfiguredPoints > 0) parts.push(`${formatPoints(unconfiguredPoints)} pts`);
+      if (unconfigured && (unconfiguredPoints > 0 || !parts.length)) parts.push(`${formatPoints(unconfiguredPoints)} pts`);
       return parts.join(" + ");
     },
   };
