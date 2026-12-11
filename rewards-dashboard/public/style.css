@@ -1840,6 +1840,15 @@ tbody tr:hover {
   align-items: center;
   gap: var(--space-10);
 }
+#ovwUnitToggle {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+#ovwUnitToggle .seg-btn {
+  text-align: center;
+  white-space: nowrap;
+}
 .hero-panel-subtitle {
   font-size: var(--font-xs);
   color: var(--text-muted);
