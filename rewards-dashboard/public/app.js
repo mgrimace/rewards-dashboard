@@ -41,8 +41,6 @@ const VIEWS = [
   diagnostics,
   connections,
 ];
-const TARGETED_VIEWS = new Set(["schedule", "config", "diagnostics"]);
-
 const els = {
   statusBadge: U.$("#statusBadge"),
   statusText: U.$("#statusText"),
@@ -97,6 +95,7 @@ const ctx = {
   },
   statusFor: (id) => state.statuses.get(id),
   selectedServer,
+  selectServer,
   refresh: () => refreshActive(true),
 };
 
@@ -203,7 +202,6 @@ function activate(id) {
   const panel = U.$(`#tab-panel-${view.id}`);
   if (!mounted.has(view.id)) {
     view.mount(panel, ctx);
-    if (TARGETED_VIEWS.has(view.id)) mountTargetContent(panel);
     mounted.add(view.id);
   }
 
@@ -222,7 +220,6 @@ function currentView() {
 async function refreshActive(force) {
   const view = currentView();
   if (!view || !view.refresh) return;
-  if (TARGETED_VIEWS.has(view.id) && !selectedServer()) return;
   if (force) invalidate();
   try {
     await view.refresh(ctx);
@@ -287,7 +284,13 @@ function connectStream() {
     renderServerSelect(list);
     if (state.activeTab === "connections") refreshActive(true);
     currentView()?.onConnections?.(list, ctx);
-    if (["overview", "accounts", "runs"].includes(state.activeTab)) refreshActive(true);
+    if (
+      ["overview", "accounts", "runs", "schedule", "config", "diagnostics"].includes(
+        state.activeTab,
+      )
+    ) {
+      refreshActive(true);
+    }
   });
 
   es.onerror = () => {
@@ -572,10 +575,6 @@ function renderServerTarget() {
   els.serverSelect.innerHTML = options;
   els.serverSelect.value = selectedServer();
   els.serverSelect.disabled = state.servers.length === 0;
-  for (const panel of els.tabPanels.querySelectorAll("[data-target-content]")) {
-    panel.hidden = !selectedServer();
-    panel.previousElementSibling.hidden = Boolean(selectedServer());
-  }
 }
 
 function changeTarget(select) {
@@ -587,14 +586,6 @@ function changeTarget(select) {
   }
   selectServer(select.value);
   location.reload();
-}
-
-function mountTargetContent(panel) {
-  const content = document.createElement("div");
-  content.dataset.targetContent = "";
-  while (panel.firstChild) content.appendChild(panel.firstChild);
-  panel.innerHTML = `<p class="empty-note">Select an enabled server in the control bar, or enable one in Connections, to use this tab.</p>`;
-  panel.appendChild(content);
 }
 
 async function init() {

@@ -1,5 +1,4 @@
 import * as U from "../util.js";
-import { api } from "../api.js";
 import { findGoal, withGoal, goalAction, goalButtonLabel } from "../pointsGoal.js";
 
 const REDACTED = "***REDACTED***";
@@ -11,6 +10,43 @@ let scriptVersion = null;
 let editorBaseline = "";
 let pendingWrites = 0;
 let configLoadSequence = 0;
+let context = null;
+let allConfigGroups = [];
+
+function configApi() {
+  return context.api.forServer(context.selectedServer());
+}
+
+function renderAllConfigs() {
+  const host = U.$("#configAllServers", rootEl);
+  if (!host) return;
+  if (!allConfigGroups.length) {
+    host.innerHTML = '<p class="empty-note">No enabled servers are configured.</p>';
+    return;
+  }
+  host.innerHTML = `<p class="hint">All servers shows redacted configuration read-only. Choose a server to edit its settings.</p>${allConfigGroups.map(({ server, config, drift: serverDrift, error, driftError }) => `
+    <section class="panel">
+      <div class="panel-head">
+        <h2>${U.escapeHtml(server.name)}</h2>
+        <button type="button" class="btn btn-small" data-manage-config="${U.escapeAttr(server.id)}">Manage config</button>
+      </div>
+      ${error ? `<p class="notice notice--warn">${U.escapeHtml(error)}</p>` : `
+        ${serverDrift && !serverDrift.upToDate && serverDrift.addedKeys?.length
+          ? `<p class="notice notice--warn">Config update available: ${serverDrift.addedKeys.length} field(s) added.</p>`
+          : ""}
+        ${driftError ? `<p class="notice notice--warn">${U.escapeHtml(driftError)}</p>` : ""}
+        <details>
+          <summary>View redacted configuration</summary>
+          <pre class="diag-pre">${U.escapeHtml(JSON.stringify(config, null, 2))}</pre>
+        </details>`}
+    </section>`).join("")}`;
+  host.querySelectorAll("button[data-manage-config]").forEach((button) =>
+    button.addEventListener("click", () => {
+      context.selectServer(button.dataset.manageConfig);
+      location.reload();
+    }),
+  );
+}
 
 const isPlainObject = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
@@ -1111,7 +1147,7 @@ async function save(patch, description) {
   configLoadSequence++;
   pendingWrites++;
   try {
-    const res = await api.patchConfig(patch);
+    const res = await configApi().patchConfig(patch);
     showNotice("cfgNotice", "");
     U.toast(`Saved: ${description}. Applies on the next run.`, "success");
     return res;
@@ -1127,7 +1163,7 @@ async function save(patch, description) {
 
 async function checkDrift() {
   try {
-    drift = await api.configDiff();
+    drift = await configApi().configDiff();
   } catch {
     drift = null; // best-effort; the rest of the page works fine without it
   }
@@ -1162,7 +1198,7 @@ async function doSync() {
   configLoadSequence++;
   pendingWrites++;
   try {
-    const result = await api.syncConfig();
+    const result = await configApi().syncConfig();
     showNotice("cfgNotice", "");
     U.toast(
       result.patched
@@ -1185,7 +1221,7 @@ async function doSync() {
 // post-sync reload - one place that fetches config.json + drift status together.
 async function loadConfig(reveal, { preserveEdits = false } = {}) {
   const sequence = ++configLoadSequence;
-  const res = await api.config(reveal);
+  const res = await configApi().config(reveal);
   if (sequence !== configLoadSequence || (preserveEdits && (hasRawEdits() || pendingWrites))) return null;
   loaded = res.config;
   paint();
@@ -1209,6 +1245,7 @@ export default {
 
   mount(root, ctx) {
     rootEl = root;
+    context = ctx;
     scriptVersion = ctx?.status?.version || null;
     root.innerHTML = `
             <p class="notice notice--warn" id="cfgNotice" hidden></p>
@@ -1247,6 +1284,15 @@ export default {
                     <button type="button" id="cfgReload" class="btn" title="Discard unsaved edits and re-fetch config.json from the bot.">Reload from API</button>
                 </div>
             </section>`;
+    const single = document.createElement("div");
+    single.id = "configSingleServer";
+    single.dataset.targetContent = "";
+    while (root.firstChild) single.appendChild(root.firstChild);
+    const all = document.createElement("div");
+    all.id = "configAllServers";
+    all.dataset.targetContent = "";
+    all.hidden = true;
+    root.append(all, single);
 
     U.$("#cfgReload", root).addEventListener("click", () => this.refresh(ctx, { force: true }));
 
@@ -1308,6 +1354,40 @@ export default {
   },
 
   async refresh(ctx, { force = false } = {}) {
+    context = ctx;
+    const selectedId = ctx.selectedServer?.() || "";
+    const allHost = U.$("#configAllServers", rootEl);
+    const singleHost = U.$("#configSingleServer", rootEl);
+    allHost.hidden = Boolean(selectedId);
+    singleHost.hidden = !selectedId;
+    if (!selectedId) {
+      let connections;
+      try {
+        connections = (await ctx.api.connections()).connections || [];
+      } catch (error) {
+        allHost.innerHTML = `<p class="notice notice--warn">${U.escapeHtml(error.message)}</p>`;
+        return;
+      }
+      const servers = connections.filter((server) => server.enabled);
+      const sequence = ++configLoadSequence;
+      allConfigGroups = await Promise.all(servers.map(async (server) => {
+        const client = ctx.api.forServer(server.id);
+        const results = await Promise.allSettled([client.config(), client.configDiff()]);
+        const configResult = results[0];
+        const driftResult = results[1];
+        if (configResult.status === "rejected") {
+          return { server, error: configResult.reason.message };
+        }
+        return {
+          server,
+          config: configResult.value.config,
+          drift: driftResult.status === "fulfilled" ? driftResult.value : null,
+          driftError: driftResult.status === "rejected" ? `Version check failed: ${driftResult.reason.message}` : null,
+        };
+      }));
+      if (sequence === configLoadSequence) renderAllConfigs();
+      return;
+    }
     if (!force && (hasRawEdits() || pendingWrites)) return;
     scriptVersion = ctx?.status?.version || scriptVersion;
     try {
