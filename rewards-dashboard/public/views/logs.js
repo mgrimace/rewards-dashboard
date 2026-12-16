@@ -9,14 +9,15 @@ let paused = false;
 let pendingWhilePaused = 0;
 let filterLevel = "all";
 let filterText = "";
-let filterServer = "all";
+let selectedServerId = "";
 let servers = [];
 let loaded = new Set();
+let errorsByServer = new Map();
 let autoscroll = true;
 let hasRemovedHistory = false;
 
 const matches = (e) => {
-  if (filterServer !== "all" && e.serverId !== filterServer) return false;
+  if (selectedServerId && e.serverId !== selectedServerId) return false;
   if (
     filterLevel !== "all" &&
     (LEVEL_RANK[e.level] ?? 1) < LEVEL_RANK[filterLevel]
@@ -57,6 +58,12 @@ function renderAll() {
     ? visible.slice(-MAX_LINES).map(lineHtml).join("")
     : '<p class="empty-note">No log lines match the current filter.</p>';
   if (autoscroll) box.scrollTop = box.scrollHeight;
+  const errors = [...errorsByServer]
+    .filter(([serverId]) => !selectedServerId || serverId === selectedServerId)
+    .map(([, message]) => message);
+  const error = U.$("#logErrors", rootEl);
+  error.hidden = !errors.length;
+  error.textContent = errors.join(" · ");
   updateMeta();
 }
 
@@ -143,7 +150,6 @@ export default {
                 </div>
 
                 <div class="toolbar">
-                    <label class="field field--inline multi-server-only" id="logServerField"><span>Server</span><select id="logServer" class="input"><option value="all">All servers</option></select></label>
                     <label class="field field--inline">
                         <span>Level</span>
                         <select id="logLevel" class="input">
@@ -174,10 +180,6 @@ export default {
                 </div>
             </section>`;
 
-    U.$("#logServer", root).addEventListener("change", (e) => {
-      filterServer = e.target.value;
-      renderAll();
-    });
     U.$("#logLevel", root).addEventListener("change", (e) => {
       filterLevel = e.target.value;
       renderAll();
@@ -226,6 +228,7 @@ export default {
   },
 
   async refresh(ctx) {
+    selectedServerId = ctx.selectedServer?.() || "";
     await load(ctx, 500, false);
     renderAll();
   },
@@ -264,35 +267,27 @@ export default {
 };
 
 async function load(ctx, limit, force) {
+  selectedServerId = ctx.selectedServer?.() || "";
   servers = (await ctx.api.connections(true)).connections;
-  const select = U.$("#logServer", rootEl);
-  if (filterServer !== "all" && !servers.some((server) => server.id === filterServer)) filterServer = "all";
-  select.innerHTML = '<option value="all">All servers</option>' + servers.map((server) =>
-    `<option value="${U.escapeAttr(server.id)}">${U.escapeHtml(server.name)}${server.deletedAt ? " (removed)" : !server.enabled ? " (disabled)" : ""}</option>`).join("");
-  select.value = filterServer;
+  const serverIds = new Set(servers.map((server) => server.id));
+  for (const serverId of errorsByServer.keys()) {
+    if (!serverIds.has(serverId)) errorsByServer.delete(serverId);
+  }
   const pending = servers.filter((server) => force || !loaded.has(server.id));
   const results = await Promise.allSettled(pending.map((server) =>
     ctx.api.forServer(server.id, !server.enabled || Boolean(server.deletedAt)).logs(limit)));
-  const errors = [];
   results.forEach((result, index) => {
     const server = pending[index];
     if (result.status === "rejected") {
-      errors.push(`${server.name}: ${result.reason.message}`);
+      errorsByServer.set(server.id, `${server.name}: ${result.reason.message}`);
       return;
     }
+    errorsByServer.delete(server.id);
     loaded.add(server.id);
     for (const entry of result.value.logs || [])
       addEntry({ ...entry, serverId: server.id, serverName: server.name, historical: Boolean(result.value.historical) }, false);
   });
-  const error = U.$("#logErrors", rootEl);
-  error.hidden = !errors.length;
-  error.textContent = errors.join(" · ");
   const removedIds = new Set(servers.filter((server) => server.deletedAt).map((server) => server.id));
   hasRemovedHistory = entries.some((entry) => removedIds.has(entry.serverId));
-  U.$("#logServerField", rootEl).classList.toggle("multi-server-only", !hasRemovedHistory);
   U.$("#logHistoryHint", rootEl).classList.toggle("multi-server-only", !hasRemovedHistory);
-  if (!hasRemovedHistory && !document.documentElement.hasAttribute("data-multi-server")) {
-    filterServer = "all";
-    select.value = filterServer;
-  }
 }

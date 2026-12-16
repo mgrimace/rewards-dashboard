@@ -7,7 +7,7 @@ let runsPayload = null;
 let days = 30;
 let openExit = null;
 let groups = [];
-let serverFilter = "all";
+let selectedServerId = "";
 let showAllRuns = false;
 let loadingMore = false;
 let refreshSequence = 0;
@@ -21,7 +21,7 @@ function hasRemovedHistory() {
 function dailyBars() {
   const totals = new Map();
 
-  for (const group of groups.filter((item) => serverFilter === "all" || item.server.id === serverFilter)) {
+  for (const group of groups.filter((item) => !selectedServerId || item.server.id === selectedServerId)) {
     for (const history of Object.values(group.accounts?.histories || {})) {
       for (const day of U.bucketByDay(history)) {
         totals.set(day.dayKey, (totals.get(day.dayKey) || 0) + day.gained);
@@ -68,7 +68,10 @@ function isInformative(r) {
 }
 
 function renderRuns() {
-  const runs = (runsPayload?.runs || []).filter((run) => (serverFilter === "all" || run.serverId === serverFilter) && (showAllRuns || isInformative(run)));
+  const runs = (runsPayload?.runs || []).filter((run) =>
+    (!selectedServerId || run.serverId === selectedServerId) &&
+    (showAllRuns || isInformative(run)),
+  );
   const body = U.$("#runsBody", rootEl);
   const serverClass = hasRemovedHistory() ? "" : ' class="multi-server-only"';
 
@@ -115,12 +118,18 @@ function exitPill(run) {
 }
 
 function renderExits() {
-  const exits = (runsPayload?.exits || []).filter((run) => serverFilter === "all" || run.serverId === serverFilter);
+  const exits = (runsPayload?.exits || []).filter((run) =>
+    !selectedServerId || run.serverId === selectedServerId,
+  );
   const list = U.$("#exitList", rootEl);
 
-  U.$("#exitsError", rootEl).hidden = !runsPayload?.apiError;
-  if (runsPayload?.apiError)
-    U.$("#exitsError", rootEl).textContent = runsPayload.apiError;
+  const errors = groups
+    .filter((group) => !selectedServerId || group.server.id === selectedServerId)
+    .flatMap((group) => [...group.errors, group.runs?.apiError, group.accounts?.apiError]
+      .filter(Boolean)
+      .map((error) => `${group.server.name}: ${error}`));
+  U.$("#exitsError", rootEl).hidden = !errors.length;
+  U.$("#exitsError", rootEl).textContent = errors.join(" · ");
 
   if (!exits.length) {
     list.innerHTML =
@@ -184,7 +193,6 @@ export default {
   mount(root, ctx) {
     rootEl = root;
     root.innerHTML = `
-            <label class="field field--inline multi-server-only" id="runsServerField"><span>Server</span><select id="runsServer" class="input"><option value="all">All servers</option></select></label>
             <section class="panel" aria-labelledby="runs-chart-heading">
                 <div class="panel-head">
                     <h2 id="runs-chart-heading">Points per day</h2>
@@ -227,11 +235,6 @@ export default {
                 <ul class="exit-list" id="exitList"></ul>
             </section>`;
 
-    U.$("#runsServer", root).addEventListener("change", (event) => {
-      serverFilter = event.target.value;
-      openExit = null;
-      this.redraw();
-    });
     U.$("#runsShowAll", root).addEventListener("change", (event) => {
       showAllRuns = event.target.checked;
       renderRuns();
@@ -241,7 +244,9 @@ export default {
       loadingMore = true;
       const button = U.$("#runsLoadMore", root);
       button.disabled = true;
-      const targets = groups.filter((group) => group.runs && (serverFilter === "all" || group.server.id === serverFilter));
+      const targets = groups.filter((group) =>
+        group.runs && (!selectedServerId || group.server.id === selectedServerId),
+      );
       const results = await Promise.allSettled(targets.map((group) =>
         ctx.api.forServer(group.server.id, group.archived).runs(100, group.runs.runs.length)));
       const errors = [];
@@ -273,6 +278,7 @@ export default {
   },
 
   async refresh(ctx) {
+    selectedServerId = ctx.selectedServer?.() || "";
     const previous = groups;
     const sequence = ++refreshSequence;
     const nextGroups = await loadServers(ctx.api, ["runs", "accounts"], { historical: true });
@@ -285,14 +291,7 @@ export default {
       group.runs.runs.push(...older.filter((run) => !current.has(run.id)));
     }
     const hasRemoved = hasRemovedHistory();
-    U.$("#runsServerField", rootEl).classList.toggle("multi-server-only", !hasRemoved);
     U.$("#runsServerHeading", rootEl).classList.toggle("multi-server-only", !hasRemoved);
-    const select = U.$("#runsServer", rootEl);
-    if (serverFilter !== "all" && !groups.some((group) => group.server.id === serverFilter)) serverFilter = "all";
-    if (!hasRemoved && !document.documentElement.hasAttribute("data-multi-server")) serverFilter = "all";
-    select.innerHTML = '<option value="all">All servers</option>' + groups.map(({ server }) =>
-      `<option value="${U.escapeAttr(server.id)}">${U.escapeHtml(server.name)}${server.deletedAt ? " (removed)" : !server.enabled ? " (disabled)" : ""}</option>`).join("");
-    select.value = serverFilter;
     this.updatePayload();
     this.redraw();
   },
@@ -305,7 +304,6 @@ export default {
       (Date.parse(a.startTs || a.startedAt || a.endTs || a.endedAt) || 0));
     runsPayload = {
       runs: collect("runs"), exits: collect("exits"),
-      apiError: groups.flatMap((group) => [...group.errors, group.runs?.apiError, group.accounts?.apiError].filter(Boolean).map((error) => `${group.server.name}: ${error}`)).join(" · "),
     };
   },
 
