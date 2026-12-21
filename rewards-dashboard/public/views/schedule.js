@@ -25,6 +25,53 @@ let descriptionSequence = 0;
 let cronValid = false;
 let saving = false;
 let refreshSequence = 0;
+let allScheduleGroups = [];
+
+function renderAllSchedules() {
+  const host = U.$("#scheduleAllServers", rootEl);
+  if (!host) return;
+  if (!allScheduleGroups.length) {
+    host.innerHTML = '<p class="empty-note">No enabled servers are configured.</p>';
+    return;
+  }
+  const sections = allScheduleGroups.map(({ server, schedule, error }) => {
+    const schedulerRows = ["local", "remote"]
+      .filter((name) => name === "local" || schedule?.remoteSupported)
+      .map((name) => {
+        const item = schedule?.[name];
+        return `<div class="acc-detail-group">
+          <h3 class="acc-detail-group-title">${U.escapeHtml(TARGET_LABEL[name])}</h3>
+          ${item ? `<dl class="kv">
+            <div><dt>Status</dt><dd>${item.enabled ? "Enabled" : "Disabled"}</dd></div>
+            <div><dt>Cron</dt><dd><code>${U.escapeHtml(item.cron || "\u2013")}</code></dd></div>
+            <div><dt>Description</dt><dd>${U.escapeHtml(item.description || "\u2013")}</dd></div>
+            <div><dt>Next run</dt><dd>${item.nextRunAt ? U.escapeHtml(U.fmtDateTime(item.nextRunAt)) : "\u2013"}</dd></div>
+            <div><dt>Last triggered</dt><dd>${item.lastTriggeredAt ? U.escapeHtml(U.fmtDateTime(item.lastTriggeredAt)) : "\u2013"}</dd></div>
+            <div><dt>Last result</dt><dd>${U.escapeHtml(item.lastResult || "\u2013")}</dd></div>
+            <div><dt>Excluded accounts</dt><dd>${(item.excludedAccountIndexes || []).length
+              ? U.escapeHtml(item.excludedAccountIndexes.join(", "))
+              : "None"}</dd></div>
+            <div><dt>Skip if running</dt><dd>${item.skipIfRunning ? "Yes" : "No"}</dd></div>
+            <div><dt>Timezone</dt><dd>${U.escapeHtml(item.timezone || "\u2013")}</dd></div>
+          </dl>` : '<p class="empty-note">Schedule information unavailable.</p>'}
+        </div>`;
+      }).join("");
+    return `<section class="panel">
+      <div class="panel-head">
+        <h2>${U.escapeHtml(server.name)}</h2>
+        <button type="button" class="btn btn-small" data-manage-schedule="${U.escapeAttr(server.id)}">Manage schedule</button>
+      </div>
+      ${error ? `<p class="notice notice--warn">${U.escapeHtml(error)}</p>` : schedulerRows}
+    </section>`;
+  }).join("");
+  host.innerHTML = `<p class="hint">All servers shows schedules read-only. Choose a server to edit its schedule.</p>${sections}`;
+  host.querySelectorAll("button[data-manage-schedule]").forEach((button) =>
+    button.addEventListener("click", () => {
+      context.selectServer(button.dataset.manageSchedule);
+      location.reload();
+    }),
+  );
+}
 
 function syncCurrent() {
   current = data ? data[target] : null;
@@ -295,6 +342,15 @@ export default {
                 bot container: its own <code>TZ</code>). If a scheduler's host was offline, the local scheduler applies
                 its missed-run policy at startup &mdash; the container scheduler simply didn&rsquo;t fire.</p>
             </section>`;
+    const single = document.createElement("div");
+    single.id = "scheduleSingleServer";
+    single.dataset.targetContent = "";
+    while (root.firstChild) single.appendChild(root.firstChild);
+    const all = document.createElement("div");
+    all.id = "scheduleAllServers";
+    all.dataset.targetContent = "";
+    all.hidden = true;
+    root.append(all, single);
 
     const cronInput = U.$("#schedCron", root);
     const describeInput = U.debounce(() => describe(cronInput.value.trim()), 250);
@@ -352,7 +408,7 @@ export default {
       saving = true;
       refreshSequence++;
       try {
-        data = await ctx.api.saveSchedule(patch, target);
+        data = await ctx.api.forServer(ctx.selectedServer()).saveSchedule(patch, target);
         paint();
         U.toast(
           patch.enabled
@@ -372,14 +428,40 @@ export default {
 
   async refresh(ctx) {
     context = ctx;
+    const selectedId = ctx.selectedServer?.() || "";
+    const allHost = U.$("#scheduleAllServers", rootEl);
+    const singleHost = U.$("#scheduleSingleServer", rootEl);
+    allHost.hidden = Boolean(selectedId);
+    singleHost.hidden = !selectedId;
+    if (!selectedId) {
+      let connections;
+      try {
+        connections = (await ctx.api.connections()).connections || [];
+      } catch (error) {
+        allHost.innerHTML = `<p class="notice notice--warn">${U.escapeHtml(error.message)}</p>`;
+        return;
+      }
+      const servers = connections.filter((server) => server.enabled);
+      const sequence = ++refreshSequence;
+      allScheduleGroups = await Promise.all(servers.map(async (server) => {
+        try {
+          const schedule = await ctx.api.forServer(server.id).schedule();
+          return { server, schedule };
+        } catch (error) {
+          return { server, error: error.message };
+        }
+      }));
+      if (sequence === refreshSequence && !dirty && !saving) renderAllSchedules();
+      return;
+    }
     if (dirty || saving) return;
     const sequence = ++refreshSequence;
     let scheduleResp;
     let accountsPayload;
     try {
       [scheduleResp, accountsPayload] = await Promise.all([
-        ctx.api.schedule(),
-        ctx.api.accounts(0),
+        ctx.api.forServer(selectedId).schedule(),
+        ctx.api.forServer(selectedId).accounts(0),
       ]);
     } catch (error) {
       if (sequence === refreshSequence && !dirty && !saving) {

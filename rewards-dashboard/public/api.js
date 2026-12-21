@@ -59,6 +59,20 @@ export const api = {
       activityDays: (days = 14) => get(`/api/activity-days?days=${days}`),
       runs: (limit = 100, offset = 0) => get(`/api/runs?limit=${limit}&offset=${offset}`),
       logs: (limit = 500) => get(`/api/logs?limit=${limit}`),
+      schedule: () => get("/api/schedule"),
+      saveSchedule: (patch, target = "local") =>
+        call("PUT", "/api/schedule", { ...patch, target }, false, id),
+      config: (reveal = false) => get(`/api/config${reveal ? "?reveal=1" : ""}`),
+      replaceConfig: (cfg) => call("PUT", "/api/config", cfg, false, id),
+      patchConfig: (patch) => call("PATCH", "/api/config", patch, false, id),
+      configDiff: () => get("/api/config/diff"),
+      syncConfig: () => call("POST", "/api/config/sync", {}, false, id),
+      diagnostics: () => get("/api/diagnostics"),
+      diagnosticFile: (name, file) =>
+        `/api/diagnostics/${encodeURIComponent(name)}/${encodeURIComponent(file)}?serverId=${encodeURIComponent(id)}`,
+      sessions: () => get("/api/sessions"),
+      clearSession: (email) =>
+        call("DELETE", `/api/sessions/${encodeURIComponent(email)}`, undefined, false, id),
       control: (action, body = {}) => call("POST", `/api/control/${action}`, body, false, id),
       deleteDashboardAccount: (email) =>
         call("DELETE", `/api/dashboard-accounts/${encodeURIComponent(email)}`, undefined, false, id),

@@ -45,8 +45,13 @@ function controlState(serverId) {
   return { usable, running };
 }
 
+function selectedAccounts(accounts = accountsPayload?.accounts || []) {
+  const serverId = context?.selectedServer?.() || "";
+  return accounts.filter((account) => !serverId || account.serverId === serverId);
+}
+
 function selectableAccounts() {
-  return (accountsPayload?.accounts || []).filter(
+  return selectedAccounts().filter(
     (account) => account.configured && Number.isInteger(account.index),
   );
 }
@@ -123,13 +128,16 @@ async function runSelectedAccounts() {
 
 function renderBatchToolbar(root) {
   const configured = selectableAccounts();
-  const configuredIndexes = new Set(configured.map((a) => a.key));
+  const allAccounts = (accountsPayload?.accounts || []).filter(
+    (account) => account.configured && Number.isInteger(account.index),
+  );
+  const configuredIndexes = new Set(allAccounts.map((a) => a.key));
   // Drop selections for accounts that disappeared (e.g. .env edited).
   for (const index of [...selectedForBatch]) {
     if (!configuredIndexes.has(index)) selectedForBatch.delete(index);
   }
 
-  const count = selectedForBatch.size;
+  const count = configured.filter((account) => selectedForBatch.has(account.key)).length;
   const total = configured.length;
 
   U.$("#accountsSelectedCountValue", root).textContent = `${count}/${total}`;
@@ -370,12 +378,17 @@ function renderAccountPanel(a, live) {
 
 function render(root) {
   const container = U.$("#accountsContainer", root);
-  const accounts = accountsPayload?.accounts || [];
+  const accounts = selectedAccounts();
 
   const errEl = U.$("#accountsError", root);
   if (errEl) {
-    errEl.hidden = !accountsPayload?.apiError;
-    if (accountsPayload?.apiError) errEl.textContent = accountsPayload.apiError;
+    const serverId = context?.selectedServer?.() || "";
+    const errors = groups
+      .filter((group) => !serverId || group.server.id === serverId)
+      .flatMap((group) => [...group.errors, group.accounts?.apiError].filter(Boolean)
+        .map((error) => `${group.server.name}: ${error}`));
+    errEl.hidden = !errors.length;
+    if (errors.length) errEl.textContent = errors.join(" · ");
   }
 
   if (!accounts.length) {
